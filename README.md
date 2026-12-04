@@ -1,70 +1,143 @@
-# Getting Started with Create React App
+# VELOX — AI Visibility Agency
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+One app that gets local businesses recommended by AI assistants. It has a shared scanner engine and four parts:
+the public website (velox.click), the outreach system, the delivery system and the client portal.
+The full specification is in [VELOX_BUILD_SPEC.md](VELOX_BUILD_SPEC.md).
 
-## Available Scripts
+```
+apps/web        Next.js: public site, client portal (/portal), admin dashboard (/admin), API routes
+apps/worker     Background jobs: scans, lead finding, sending, inbox polling, PDF reports, schedules
+packages/core   Shared: Mongoose models, scanner engine, AI providers, outreach + delivery logic, config
+```
 
-In the project directory, you can run:
+## Run it locally
 
-### `npm start`
+Requires Node 20+ and a MongoDB database (a free MongoDB Atlas cluster is fine).
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+```bash
+npm install
+cp .env.example .env          # then fill in at least MONGODB_URI
+npm run gen-secrets           # prints SESSION_SECRET and ENCRYPTION_KEY → paste into .env
+npm run hash-password -- "choose a long admin password"   # → paste into .env as ADMIN_PASSWORD_HASH
+npm run dev                   # web on http://localhost:3000 + worker
+```
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+For local work set `APP_URL=http://localhost:3000`.
 
-### `npm test`
+**No API keys yet?** Set `SCAN_MOCK=1` in `.env`. Every AI engine, the email writer and the reply classifier
+then return fake answers, so you can click through the whole product (free scan, admin, portal) for free.
+Remove it before going live.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Checks:
 
-### `npm run build`
+```bash
+npm test          # unit tests: matching, scoring, send window, ramp-up, email extraction
+npm run smoke     # end-to-end run on a throwaway in-memory database with mock AI (writes sample PDFs to tmp-smoke/)
+npm run typecheck
+```
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Deploy on Render
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+1. Push this repo to GitHub.
+2. Render dashboard → **New → Blueprint** → select the repo and branch. [render.yaml](render.yaml) creates
+   `velox-web` (web service), `velox-worker` (background worker) and the `velox-env` environment group.
+3. Open **Environment Groups → velox-env** and add the secrets from the table below (the group editor accepts a
+   pasted `.env` block). Both services pick them up and redeploy.
+4. `velox-web` → **Settings → Custom Domains** → add `velox.click` and `www.velox.click`, then set the DNS records
+   Render shows at your domain registrar.
+5. Open `https://velox.click/admin`, log in, and press **Run test job** on the Today page. It should turn "done"
+   within a few seconds, which proves the web app, database and worker are connected.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Both services need a paid instance type (Starter). The free web tier sleeps after inactivity, which breaks
+Creem webhooks, and Render has no free background workers.
 
-### `npm run eject`
+**MongoDB Atlas:** create the cluster in a region near the Render region (Frankfurt by default), create a database
+user, and under **Network Access** allow `0.0.0.0/0` (Render's outbound IPs are not fixed on Starter).
+**Backups:** the free Atlas tier has no automatic backups. Use M10+ with cloud backups enabled, or schedule
+`mongodump` yourself. Report PDFs are stored inside MongoDB, so a database backup covers them too.
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+## Environment variables
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+| Variable | What it is | Where to get it |
+|---|---|---|
+| `MONGODB_URI` | Database connection string | MongoDB Atlas → Connect → Drivers |
+| `APP_URL` | Public URL, no trailing slash | `https://velox.click` |
+| `ADMIN_EMAIL` | Admin login + where alerts and the daily report go | your email |
+| `ADMIN_PASSWORD_HASH` | bcrypt hash of the admin password | `npm run hash-password -- "password"` |
+| `SESSION_SECRET` | Signs login cookies and unsubscribe links | `npm run gen-secrets` |
+| `ENCRYPTION_KEY` | Encrypts stored Gmail app passwords. **Never change it** after adding accounts | `npm run gen-secrets` |
+| `OPENAI_API_KEY`, `OPENAI_SCAN_MODEL` | ChatGPT engine (Responses API + web search) | platform.openai.com |
+| `GEMINI_API_KEY`, `GEMINI_SCAN_MODEL`, `GEMINI_WRITER_MODEL` | Gemini engine + the writer/classifier/extractor | aistudio.google.com |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_SCAN_MODEL` | Claude engine (web search tool) | console.anthropic.com |
+| `PERPLEXITY_API_KEY`, `PERPLEXITY_SCAN_MODEL` | Perplexity engine | perplexity.ai → API |
+| `XAI_API_KEY`, `XAI_SCAN_MODEL` | Grok engine (web search tool) | console.x.ai |
+| `GOOGLE_PLACES_API_KEY` | Lead finding | Google Cloud → enable **Places API (New)** → create an API key restricted to it |
+| `RESEND_API_KEY`, `RESEND_FROM` | Reports, magic links, admin alerts | resend.com → verify the `velox.click` domain first |
+| `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` | Payments | creem.io → Developers |
+| `CREEM_PRODUCT_AUDIT`, `CREEM_PRODUCT_STARTER`, `CREEM_PRODUCT_GROWTH` | Product ids (`prod_…`) | see "Creem setup" |
+| `CREEM_FOUNDING_DISCOUNT_CODE` | Optional. Applied automatically to Starter checkouts | see "Creem setup" |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Bot protection on the free scan | Cloudflare → Turnstile → add widget for velox.click |
+| `CAL_BOOKING_URL` | Booking link shown in emails and on the site | cal.com |
+| `BUSINESS_POSTAL_ADDRESS` | Printed in every outreach email footer. **Outreach refuses to send without it** | your real postal address |
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+Model ids are never hard-coded. Pick a current low-cost model with web search support in each provider's console.
+An engine with a missing key or model is skipped (shown as "not configured" on the admin Today page) and the
+scan carries on with the others. The Gemini writer model is required for real scans, because it extracts
+which businesses each answer recommended.
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+## Gmail outreach accounts
 
-## Learn More
+For each of the 6 Gmail accounts:
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+1. Turn on **2-Step Verification** (Google Account → Security).
+2. Create an **App Password** at https://myaccount.google.com/apppasswords (name it "VELOX").
+3. In Gmail → Settings → Forwarding and POP/IMAP, make sure **IMAP is enabled**.
+4. Admin → **Email accounts** → Add account: address, display name (`Ahmed | VELOX`), the 16-character app password.
+   The app tests SMTP and IMAP before saving, and stores the password encrypted (AES-256-GCM).
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+Sending rules are enforced in code: ramp-up 5 → 10 → 18 emails/day per account (hard maximum 20), Monday to
+Friday 9:00–17:00 in the campaign's timezone, 8–15 minutes between sends per account, round-robin rotation,
+auto-pause on bounces or SMTP errors (resume manually), and a global **Pause all sending** switch.
 
-### Code Splitting
+## Creem setup
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+1. Create three products: **AI Visibility Audit** ($49, one-time), **Starter** ($99/month), **Growth** ($199/month).
+   Copy each product id into the matching `CREEM_PRODUCT_*` variable.
+2. Developers → **Webhooks** → add `https://velox.click/api/webhooks/creem` and copy the signing secret into
+   `CREEM_WEBHOOK_SECRET`.
+3. Founding offer (optional): create a discount code that takes $50 off the first Starter payment, limited to
+   10 redemptions, and put the code in `CREEM_FOUNDING_DISCOUNT_CODE`.
+4. Test first with a `creem_test_…` API key: the app switches to Creem's test API automatically.
 
-### Analyzing the Bundle Size
+After a successful payment the webhook creates the client, the task checklist and the portal login, then emails
+a welcome link to the onboarding form. Clients can also be added by hand in Admin → Clients.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+## Daily routine
 
-### Making a Progressive Web App
+1. Open `/admin` → **Today**.
+2. Click **Find leads** → **Scan leads** → **Start sending** (or switch Autopilot on).
+3. Check **Inbox** for interested replies and answer them yourself. There are no AI auto-replies.
+4. Work through client **tasks**.
+5. Read the 7pm (Asia/Karachi) daily report email.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+## Scheduled jobs (worker)
 
-### Advanced Configuration
+| Job | When |
+|---|---|
+| Send due outreach emails | every minute |
+| Read inboxes: replies, bounces, classification | every 5 minutes |
+| Schedule follow-ups (after 3, then 5 more business days) | hourly |
+| Weekly client re-scan | Mondays 06:00 UTC |
+| Monthly client reports | daily 07:00 UTC (for clients whose anniversary is that day) |
+| Daily admin report | 19:00 Asia/Karachi |
+| Autopilot (only when switched on) | weekdays, every 3 hours |
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+## Compliance built in
 
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- Every outreach email has the real sender name, an honest subject, the postal address footer and a working
+  one-click unsubscribe link. Unsubscribes, "no" replies and bounces go on the suppression list permanently.
+- Only addresses published on the business's own website are used. Addresses are never guessed.
+- Plain text only: no tracking pixels, no link shorteners, no fake "Re:" subjects.
+- Existing clients, suppressed addresses, anyone contacted in the last 90 days, and a second address at the same
+  domain within 30 days are all blocked at send time.
+- Delivery tasks carry the hard rules: no fake reviews, no spam posts, no fake listings.

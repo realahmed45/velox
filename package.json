@@ -1,49 +1,35 @@
 {
-  "name": "chatbiz-website",
-  "version": "0.1.0",
+  "name": "velox",
+  "version": "1.0.0",
   "private": true,
-  "dependencies": {
-    "@tailwindcss/forms": "^0.5.10",
-    "@tailwindcss/typography": "^0.5.16",
-    "@testing-library/jest-dom": "^5.16.4",
-    "@testing-library/react": "^13.3.0",
-    "@testing-library/user-event": "^13.5.0",
-    "framer-motion": "^10.18.0",
-    "lucide-react": "^0.263.1",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-helmet-async": "^2.0.5",
-    "react-router-dom": "^7.9.3",
-    "react-scripts": "5.0.1",
-    "web-vitals": "^2.1.4"
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
-  },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+    "dev": "concurrently -n web,worker -c yellow,cyan \"npm run dev -w @velox/web\" \"npm run dev -w @velox/worker\"",
+    "dev:web": "npm run dev -w @velox/web",
+    "dev:worker": "npm run dev -w @velox/worker",
+    "build": "npm run build -w @velox/web",
+    "start:web": "npm run start -w @velox/web",
+    "start:worker": "npm run start -w @velox/worker",
+    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p apps/worker && tsc --noEmit -p apps/web",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json,css}\"",
+    "hash-password": "tsx scripts/hash-password.ts",
+    "gen-secrets": "tsx scripts/gen-secrets.ts",
+    "test": "tsx --test packages/core/test/*.test.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "dev:db": "tsx scripts/dev-db.ts"
   },
   "devDependencies": {
-    "autoprefixer": "^10.4.14",
-    "postcss": "^8.4.24",
-    "tailwindcss": "^3.3.2"
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.0",
+    "mongodb-memory-server": "^10.1.2",
+    "prettier": "^3.4.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
   }
 }

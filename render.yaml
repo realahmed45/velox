@@ -1,0 +1,51 @@
+# Render Blueprint: 1 web service + 1 background worker, sharing one environment group.
+# Dashboard → New → Blueprint → pick this repo + branch. Then open the "velox-env" group and add the
+# secret values listed in README.md ("Environment variables"). Both services restart automatically.
+services:
+  - type: web
+    name: velox-web
+    runtime: node
+    region: frankfurt
+    plan: starter # the free plan sleeps, which breaks Creem webhooks and scan polling
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:web
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - fromGroup: velox-env
+
+  - type: worker
+    name: velox-worker
+    runtime: node
+    region: frankfurt
+    plan: starter
+    buildCommand: npm ci --include=dev
+    startCommand: npm run start:worker
+    autoDeploy: true
+    envVars:
+      - fromGroup: velox-env
+
+envVarGroups:
+  - name: velox-env
+    envVars:
+      # Non-secret defaults. Secrets (keys, passwords, MONGODB_URI…) are added in the dashboard, never here.
+      - key: NODE_VERSION
+        value: 22.11.0
+      - key: APP_URL
+        value: https://velox.click
+      - key: ADMIN_TIMEZONE
+        value: Asia/Karachi
+      - key: RESEND_FROM
+        value: VELOX <hello@velox.click>
+      - key: ANTHROPIC_SCAN_MODEL
+        value: claude-haiku-5-5
+      - key: ANTHROPIC_WEB_SEARCH_TOOL
+        value: web_search_20250305
+      - key: PERPLEXITY_SCAN_MODEL
+        value: sonar
+      - key: MAX_DAILY_SCAN_SPEND_USD
+        value: "3"
+      - key: WHATSAPP_NUMBER
+        value: "923329945014"
+      - key: CONTACT_EMAIL
+        value: hello@velox.click
