@@ -16,6 +16,8 @@ export interface TaskView {
   completedAt: string | null;
   proofUrl: string;
   notes: string;
+  kit?: Array<{ label: string; where: string; content: string }>;
+  clientDone?: boolean;
 }
 
 const STATUSES = [
@@ -59,12 +61,21 @@ export function TaskCard({ task }: { task: TaskView }) {
         ) : (
           <span className={overdue ? 'text-bad' : ''}>due {fmtDate(task.dueDate, false)}</span>
         )}
+        {task.kit?.length ? <span className="text-ok">kit written</span> : null}
+        {task.clientDone && <span className="text-ok">ticked by client</span>}
       </p>
       <details className="mt-2">
         <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-bone-muted">Details</summary>
         <div className="mt-2 space-y-3">
           {task.description && <p className="text-xs text-bone-muted">{task.description}</p>}
           {task.howTo && <p className="whitespace-pre-wrap border-l-2 border-gold pl-3 text-xs text-bone-muted">{task.howTo}</p>}
+          {(task.kit ?? []).map((k) => (
+            <details key={k.label} className="border border-ink-600 p-2">
+              <summary className="cursor-pointer text-xs font-bold text-gold">Kit: {k.label}</summary>
+              <p className="mt-2 text-xs text-bone-dim">{k.where}</p>
+              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-sans text-xs text-bone-muted">{k.content}</pre>
+            </details>
+          ))}
           <div>
             <label className="label" htmlFor={`proof-${task.id}`}>
               Proof link

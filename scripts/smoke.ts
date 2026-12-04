@@ -229,6 +229,24 @@ async function main() {
   const audit = await core.Scan.findOne({ type: 'audit' }).lean();
   assert(audit?.status === 'done' && audit.queries.length === 30 && audit.queries[0].includes('whitening'), `audit scan: 30 queries, client questions first (${audit?.queries.length})`);
   step('onboarding → audit scan', { score: audit!.score, results: audit!.results.length });
+
+  // Automatic delivery: the kit is written after the baseline scan and the client can tick tasks off
+  {
+    const kitTasks = await core.Task.find({ clientId: client!._id, 'kit.0': { $exists: true } }).lean();
+    const keys = kitTasks.map((t) => t.templateKey).sort();
+    for (const k of ['google-business-profile', 'bing-places', 'apple-business-connect', 'nap-consistency', 'website-schema', 'faq-section', 'about-expertise-page', 'llms-txt', 'review-automation']) assert(keys.includes(k), 'kit written for ' + k + ' (got ' + keys.join(',') + ')');
+    const schema = kitTasks.find((t) => t.templateKey === 'website-schema')!.kit[0].content;
+    const blocks = schema.split('<script type="application/ld+json">').slice(1).map((part) => JSON.parse(part.split('</script>')[0]));
+    assert(blocks.length === 2 && blocks[0]['@type'] === 'Dentist' && blocks[0].name === 'Acme Dental' && blocks[1]['@type'] === 'FAQPage' && blocks[1].mainEntity.length >= 3, 'schema code is valid JSON-LD');
+    assert(kitTasks.find((t) => t.templateKey === 'llms-txt')!.kit[0].content.startsWith('# Acme Dental'), 'llms.txt written');
+    assert(kitTasks.every((t) => t.status === 'in_progress' || t.status === 'done'), 'kit tasks moved to in progress');
+    const gbp = kitTasks.find((t) => t.templateKey === 'google-business-profile')!;
+    assert(!(await core.clientMarkTaskDone('000000000000000000000000', String(gbp._id))), 'another client cannot tick this task');
+    assert(await core.clientMarkTaskDone(String(client!._id), String(gbp._id)), 'client ticks the task off');
+    assert((await core.Task.findById(gbp._id).lean())!.status === 'done', 'task is done');
+    fs.writeFileSync(path.join(out, 'client-kit.txt'), kitTasks.map((t) => ['=== ' + t.title + ' ===', ...t.kit.map((k) => ['--- ' + k.label + ' (' + k.where + ')', k.content, ''].join(String.fromCharCode(10)))].join(String.fromCharCode(10))).join(String.fromCharCode(10, 10)));
+    step('automatic delivery kit', { tasksWithKit: keys.length });
+  }
   await core.Task.updateOne({ clientId: client!._id, templateKey: 'google-business-profile' }, { $set: { status: 'done', completedAt: new Date(), proofUrl: 'https://example.com/proof' } });
   await core.enqueue('report.monthly', { clientId: String(client!._id) });
   await runJobs();

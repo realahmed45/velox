@@ -17,6 +17,7 @@ export type JobType =
   | 'report.audit'
   | 'report.monthly'
   | 'report.prospect'
+  | 'delivery.kit'
   | 'autopilot.run';
 
 const STALE_LOCK_MS = 10 * 60 * 1000;

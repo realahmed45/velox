@@ -121,6 +121,19 @@ a welcome link to the onboarding form. Clients can also be added by hand in Admi
 4. Work through client **tasks**.
 5. Read the 7pm (Asia/Karachi) daily report email.
 
+## Automatic delivery
+
+When a subscriber finishes onboarding, the baseline scan runs and the worker then writes their **kit**: the
+finished text and code for each task (Google Business Profile description, services and Q&A, Bing and Apple
+listing details, exact name/address/phone block and listings to fix, schema code, FAQ section, About page,
+llms.txt, review request messages, and two content pages a month on Growth). The client is emailed, opens the
+portal, copies each item to where it says and presses **I have done this**. Unknown facts are written as
+`[ADD: …]`, never invented.
+
+The system cannot log into a client's Google profile or website, so applying the material is the client's step
+(or yours, if they give you access). Everything else — writing it, tracking it, weekly re-scans, the monthly
+report — is automatic. Admin → Clients → a client → **Write the client's kit again** regenerates it.
+
 ## Personal report pages
 
 Every finished scan has a private report page at `/report/<signed link>`: score, competitors, every answer, the

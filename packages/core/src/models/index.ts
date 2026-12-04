@@ -300,6 +300,9 @@ const TaskSchema = new Schema<any>(
     proofUrl: String,
     notes: String,
     order: { type: Number, default: 0 },
+    kit: { type: [{ _id: false, label: String, where: String, content: String, kind: { type: String, enum: ['text', 'code'], default: 'text' } }], default: [] },
+    kitGeneratedAt: Date,
+    clientDoneAt: Date,
   },
   ts,
 );

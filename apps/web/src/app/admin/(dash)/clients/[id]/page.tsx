@@ -53,6 +53,8 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
     completedAt: t.completedAt ? new Date(t.completedAt).toISOString() : null,
     proofUrl: t.proofUrl ?? '',
     notes: t.notes ?? '',
+    kit: (t.kit ?? []).map((k) => ({ label: k.label, where: k.where, content: k.content })),
+    clientDone: !!t.clientDoneAt,
   }));
   const done = scans.filter((s) => s.status === 'done' && s.type !== 'outreach');
   const points = [...done].reverse().map((s) => ({ date: new Date(s.createdAt).toISOString(), score: s.score ?? 0 }));
@@ -167,6 +169,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
           title="Reports"
           right={
             <div className="flex flex-wrap gap-2">
+              <ActionButton url={`${api}/actions`} body={{ action: 'kit' }} label="Write the client’s kit again" doneLabel="Kit queued" confirm="This rewrites every ready-made item and emails the client. Continue?" />
               <ActionButton url={`${api}/actions`} body={{ action: 'monthly' }} label="Generate monthly report now" doneLabel="Report queued" />
               <ActionButton url={`${api}/actions`} body={{ action: 'audit' }} label="Generate audit report" doneLabel="Report queued" />
             </div>

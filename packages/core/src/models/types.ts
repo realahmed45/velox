@@ -246,6 +246,19 @@ export interface TaskDoc extends Base {
   proofUrl?: string | null;
   notes?: string;
   order: number;
+  /** Ready-made material for this task, written automatically (see delivery/kit.ts). */
+  kit: KitItem[];
+  kitGeneratedAt?: Date | null;
+  /** Set when the client pressed "I have done this" in the portal. */
+  clientDoneAt?: Date | null;
+}
+
+export interface KitItem {
+  label: string;
+  /** Where this goes, in one plain sentence. */
+  where: string;
+  content: string;
+  kind: 'text' | 'code';
 }
 
 export interface ReportDoc extends Base {

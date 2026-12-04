@@ -3,7 +3,7 @@ import { requireEnv } from '../env';
 import { fetchJson, withRetry } from '../scanner/http';
 
 /** Calls the Gemini writer model and forces a JSON response. Returns parsed data + estimated cost. */
-export async function geminiJson<T>(prompt: string, opts: { temperature?: number } = {}): Promise<{ data: T; costUsd: number }> {
+export async function geminiJson<T>(prompt: string, opts: { temperature?: number; timeoutMs?: number } = {}): Promise<{ data: T; costUsd: number }> {
   const model = requireEnv('GEMINI_WRITER_MODEL');
   const res = await withRetry(() =>
     fetchJson(
@@ -16,7 +16,7 @@ export async function geminiJson<T>(prompt: string, opts: { temperature?: number
           generationConfig: { responseMimeType: 'application/json', temperature: opts.temperature ?? 0.2 },
         }),
       },
-      30_000,
+      opts.timeoutMs ?? 30_000,
     ),
   );
   const text: string = (res?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');

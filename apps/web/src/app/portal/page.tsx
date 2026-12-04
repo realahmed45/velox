@@ -9,6 +9,7 @@ import { redirect } from 'next/navigation';
 import BillingButton from '@/components/portal/BillingButton';
 import OnboardingForm, { type OnboardingInitial } from '@/components/portal/OnboardingForm';
 import ScoreChart from '@/components/portal/ScoreChart';
+import TaskKit from '@/components/portal/TaskKit';
 import { plain } from '@/lib/api';
 import { clientOrRedirect } from '@/lib/auth';
 
@@ -287,9 +288,10 @@ export default async function PortalPage() {
                     const proof = t.status === 'done' ? safeUrl(t.proofUrl) : null;
                     return (
                       <li key={String(t._id)} className="flex flex-col gap-2 border-b border-ink-600 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className={`font-bold ${t.status === 'done' ? 'text-bone-muted' : 'text-bone'}`}>{t.title}</p>
                           {t.description ? <p className="mt-1 text-sm text-bone-muted">{t.description}</p> : null}
+                          {t.kit?.length ? <TaskKit taskId={String(t._id)} kit={t.kit.map((k) => ({ label: k.label, where: k.where, content: k.content, kind: k.kind }))} done={t.status === 'done'} /> : null}
                           {proof ? (
                             <a href={proof} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 inline-block text-sm text-gold underline underline-offset-4 hover:text-gold-light">
                               View proof

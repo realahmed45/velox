@@ -9,6 +9,7 @@ import { assertId } from '../../../_util';
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('monthly') }),
   z.object({ action: z.literal('audit') }),
+  z.object({ action: z.literal('kit') }),
   z.object({ action: z.literal('scan'), scanType: z.enum(['weekly', 'audit']).default('weekly') }),
 ]);
 
@@ -22,6 +23,11 @@ export const POST = route<{ id: string }>(async (req, { id }) => {
   if (input.action === 'monthly') {
     await enqueue('report.monthly', { clientId }, { unique: true });
     return { ok: true, queued: 'report.monthly' };
+  }
+  if (input.action === 'kit') {
+    if (!client.onboardingCompletedAt) throw new ApiError(400, 'The client has not completed onboarding yet, so there is nothing to write the kit from.');
+    await enqueue('delivery.kit', { clientId }, { unique: true });
+    return { ok: true, queued: 'delivery.kit' };
   }
   if (input.action === 'audit') {
     await enqueue('report.audit', { clientId }, { unique: true });

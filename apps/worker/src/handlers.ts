@@ -1,4 +1,5 @@
 import { PLANS } from '@velox/core/config/pricing';
+import { generateKit } from '@velox/core/delivery/kit';
 import { afterClientScan, buildMonthlyReportData, queueDueMonthlyReports, queueWeeklyScans, resetRecurringTasks } from '@velox/core/delivery/clients';
 import { button, esc, layout, notifyAdmin, sendEmail } from '@velox/core/email/resend';
 import { appUrl, env } from '@velox/core/env';
@@ -41,6 +42,8 @@ export const handlers: Record<JobType, Handler> = {
         await Task.updateOne({ clientId, templateKey: 'baseline-audit', status: { $in: ['todo', 'in_progress'] } }, { $set: { status: 'in_progress', notes: `Automatic scan finished: score ${scan.score}. Add the Copilot / Meta AI spot-checks, then mark done.` } });
         const client = await Client.findById(clientId).lean();
         if (client?.plan === 'audit') await enqueue('report.audit', { clientId }, { unique: true });
+        // Subscribers: write their ready-made kit as soon as the baseline scan is in.
+        else if (client) await enqueue('delivery.kit', { clientId }, { unique: true });
       }
     }
     return { score: scan.score, mentions: scan.mentions, total: scan.total, costUsd: Math.round(scan.costUsd * 1000) / 1000 };
@@ -105,6 +108,9 @@ export const handlers: Record<JobType, Handler> = {
     return { reportId: String(report._id) };
   },
 
+  /** Automatic delivery: writes the ready-made material for the client's tasks and emails them. */
+  'delivery.kit': (job) => generateKit(need(job, 'clientId'), { recurringOnly: job.payload?.recurringOnly === true }),
+
   /** Audit deliverable: PDF with the prioritised fix list, saved to the portal and emailed. */
   'report.audit': async (job) => {
     const client = await Client.findById(need(job, 'clientId')).lean();
@@ -156,6 +162,8 @@ export const handlers: Record<JobType, Handler> = {
     });
     if (sent) await Report.updateOne({ _id: report._id }, { $set: { sentAt: new Date() } });
     await resetRecurringTasks(String(data.client._id), new Date(Date.now() + 30 * 864e5));
+    // Next month's content pages and listing targets.
+    if (data.client.plan === 'growth') await enqueue('delivery.kit', { clientId: String(data.client._id), recurringOnly: true }, { unique: true });
     return { reportId: String(report._id), emailed: sent };
   },
 };
