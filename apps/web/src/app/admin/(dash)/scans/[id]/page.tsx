@@ -1,6 +1,7 @@
 import { ENGINE_LABELS } from '@velox/core/config';
 import { connectDb } from '@velox/core/db';
 import { Business, Scan } from '@velox/core/models';
+import { reportUrl } from '@velox/core/public';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { badgeClass, fmtDate, scoreClass, usd } from '@/components/admin/format';
@@ -44,6 +45,11 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
     <>
       <AutoRefresh active={active} ms={2500} />
       <PageHeader title={business?.name ?? 'Scan'} sub={`${business?.niche ?? ''} in ${business?.city ?? ''} · ${scan.type} scan · ${fmtDate(scan.createdAt)}`}>
+        {scan.status === 'done' && (
+          <a href={reportUrl(String(scan._id))} target="_blank" rel="noopener noreferrer" className="btn-outline btn-sm">
+            Report page (share link)
+          </a>
+        )}
         <Link href="/admin/scans" className="btn-outline btn-sm">
           Back to scans
         </Link>

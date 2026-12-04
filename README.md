@@ -120,6 +120,15 @@ a welcome link to the onboarding form. Clients can also be added by hand in Admi
 4. Work through client **tasks**.
 5. Read the 7pm (Asia/Karachi) daily report email.
 
+## Personal report pages
+
+Every finished scan has a private report page at `/report/<signed link>`: score, competitors, every answer, the
+first three fixes and a pay button. The visitor fills in nothing. Only links the app hands out can be opened.
+
+- **Inbox → Send their report**: when a prospect replies "yes", one click sends an editable, pre-written reply
+  with their link and makes the PDF copy.
+- **Report page (share link)** on any prospect or scan page in the admin: copy it to send by hand.
+
 ## Scheduled jobs (worker)
 
 | Job | When |

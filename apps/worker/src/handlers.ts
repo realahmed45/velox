@@ -93,6 +93,18 @@ export const handlers: Record<JobType, Handler> = {
     return { emailed: sent, to: lead.email };
   },
 
+  /** PDF copy of a personal report page (linked from the page as "Download PDF"). Made once per scan. */
+  'report.prospect': async (job) => {
+    const scanId = need(job, 'scanId');
+    if (await Report.exists({ scanId, kind: 'free_scan' })) return { skipped: 'already made' };
+    const scan = (await Scan.findById(scanId).lean()) as ScanDoc | null;
+    const business = scan ? ((await Business.findById(scan.businessId).lean()) as BusinessDoc | null) : null;
+    if (!scan || !business || scan.status !== 'done') throw new Error('No finished scan for this report');
+    const pdf = await renderScanReport({ scan, business, kind: 'free' });
+    const report = await saveReport({ scanId: scan._id, kind: 'free_scan', title: `AI Visibility Report — ${business.name}`, pdf, extra: { scoreEnd: scan.score } });
+    return { reportId: String(report._id) };
+  },
+
   /** Audit deliverable: PDF with the prioritised fix list, saved to the portal and emailed. */
   'report.audit': async (job) => {
     const client = await Client.findById(need(job, 'clientId')).lean();

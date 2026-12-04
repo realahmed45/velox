@@ -1,6 +1,7 @@
 import { ENGINE_LABELS } from '@velox/core/config';
 import { connectDb } from '@velox/core/db';
 import { Business, Campaign, InboundReply, OutboundEmail, Prospect, Scan, Suppression } from '@velox/core/models';
+import { reportUrl } from '@velox/core/public';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { badgeClass, fmtDate, label, scoreClass } from '@/components/admin/format';
@@ -32,6 +33,11 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
   return (
     <>
       <PageHeader title={business?.name ?? 'Prospect'} sub={`${campaign?.name ?? 'No campaign'} · ${business?.address || business?.city || ''}`}>
+        {scan?.status === 'done' && (
+          <a href={reportUrl(String(scan._id))} target="_blank" rel="noopener noreferrer" className="btn-outline btn-sm">
+            Report page (share link)
+          </a>
+        )}
         <Link href="/admin/prospects" className="btn-outline btn-sm">
           Back to prospects
         </Link>

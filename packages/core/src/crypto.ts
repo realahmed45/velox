@@ -48,3 +48,16 @@ export function safeEqual(a: string, b: string): boolean {
   const bb = Buffer.from(b);
   return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 }
+
+/** Stateless signed token for a personal report link: "<scanId>.<sig>". Only links we issue can be opened. */
+export function makeReportToken(scanId: string): string {
+  return `${scanId}.${hmac(`report:${scanId}`)}`;
+}
+
+export function readReportToken(token: string): string | null {
+  const [id, sig] = token.split('.');
+  if (!id || !sig || !/^[a-f0-9]{24}$/.test(id)) return null;
+  const expected = hmac(`report:${id}`);
+  if (sig.length !== expected.length) return null;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+}

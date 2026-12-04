@@ -1,5 +1,6 @@
 import { connectDb } from '@velox/core/db';
-import { Business, EmailAccount, InboundReply, OutboundEmail, Prospect, REPLY_CLASSES } from '@velox/core/models';
+import { Business, EmailAccount, InboundReply, OutboundEmail, Prospect, REPLY_CLASSES, Scan } from '@velox/core/models';
+import { reportReplyDraft, reportUrl } from '@velox/core/public';
 import Link from 'next/link';
 import { badgeClass, fmtDate, label } from '@/components/admin/format';
 import { Empty, PageHeader, Pager } from '@/components/admin/parts';
@@ -45,6 +46,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const businesses = await Business.find({ _id: { $in: prospects.map((p) => p.businessId) } })
     .select('name city website')
     .lean();
+  const scans = await Scan.find({ _id: { $in: prospects.map((p) => p.scanId).filter(Boolean) }, status: 'done' })
+    .select('queries engines')
+    .lean();
+  const scanById = new Map(scans.map((s) => [String(s._id), s]));
   const prospectById = new Map(prospects.map((p) => [String(p._id), p]));
   const businessById = new Map(businesses.map((b) => [String(b._id), b]));
   const accountById = new Map(accounts.map((a) => [String(a._id), a.address]));
@@ -81,6 +86,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           const id = String(r._id);
           const prospect = r.prospectId ? prospectById.get(String(r.prospectId)) : undefined;
           const business = prospect ? businessById.get(String(prospect.businessId)) : undefined;
+          const scan = prospect?.scanId ? scanById.get(String(prospect.scanId)) : undefined;
           const thread = outbound.filter((o) => String(o.prospectId) === String(r.prospectId));
           return (
             <details key={id} open={sp.reply === id} className={`card ${sp.reply === id ? 'border-gold' : ''}`} id={`reply-${id}`}>
@@ -131,6 +137,32 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                     <pre className="mt-2 whitespace-pre-wrap font-sans text-sm">{resp.bodyText}</pre>
                   </div>
                 ))}
+                {r.classification !== 'bounce' && r.fromAddress && scan && (
+                  <details open={r.classification === 'interested' && !(r.responses ?? []).length} className="border border-gold p-4">
+                    <summary className="cursor-pointer text-sm font-bold text-gold">Send their report</summary>
+                    <p className="mb-3 mt-2 text-xs text-bone-dim">
+                      Sends this reply with the link to their personal report page (score, competitors, fixes and a pay button).{' '}
+                      <a href={reportUrl(String(scan._id))} target="_blank" rel="noopener noreferrer" className="text-gold hover:underline">
+                        Preview the page
+                      </a>
+                    </p>
+                    <ApiForm
+                      url={`/api/admin/inbox/${id}/reply`}
+                      fields={[
+                        {
+                          name: 'text',
+                          label: 'Reply (edit if you like)',
+                          type: 'textarea',
+                          required: true,
+                          defaultValue: reportReplyDraft({ businessName: business?.name ?? 'your business', scanId: String(scan._id), queryCount: scan.queries?.length ?? 0, engineCount: scan.engines?.length ?? 0 }),
+                        },
+                      ]}
+                      extra={{ withReport: true }}
+                      submitLabel="Send report"
+                      success="Report sent"
+                    />
+                  </details>
+                )}
                 {r.classification !== 'bounce' && r.fromAddress && (
                   <ApiForm
                     url={`/api/admin/inbox/${id}/reply`}

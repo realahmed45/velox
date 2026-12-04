@@ -91,6 +91,26 @@ async function main() {
   assert(visible?.status === 'skipped' && visible.skipReason === 'already visible', `visible business skipped (got ${visible?.status}/${visible?.skipReason}, score ${visible?.score})`);
   assert((await core.AnswerCache.countDocuments()) > 0, 'answers cached');
 
+  // Personal report page for the qualified prospect (what "Send report" links to)
+  {
+  const reportScanId = String((await st(invisible._id)).scanId);
+  const token = core.makeReportToken(reportScanId);
+  assert((await core.reportView(token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A'))) === null, 'tampered report link rejected');
+  const view = await core.reportView(token);
+  assert(view && view.email === (await st(invisible._id)).email && view.fixes.length === 3 && view.results.length > 0 && !view.hasPdf, 'report page data');
+  const draft = core.reportReplyDraft({ businessName: view!.business.name, scanId: reportScanId, queryCount: view!.queryCount, engineCount: view!.engines.length });
+  assert(draft.includes(core.reportUrl(reportScanId)), 'reply draft contains the report link');
+  await core.ensureReportPdf(reportScanId);
+  await core.ensureReportPdf(reportScanId);
+  assert((await core.Job.countDocuments({ type: 'report.prospect' })) === 1, 'report PDF queued once');
+  await runJobs();
+  const prospectPdf = await core.Report.findOne({ scanId: reportScanId, kind: 'free_scan' }).select('+pdfData').lean();
+  assert(prospectPdf?.pdfData, 'report PDF saved');
+  fs.writeFileSync(path.join(out, 'prospect-report.pdf'), Buffer.from((prospectPdf!.pdfData as any).buffer ?? prospectPdf!.pdfData));
+  assert((await core.reportView(token))!.hasPdf, 'report page offers the PDF');
+  step('personal report page', { score: view!.score, competitors: view!.competitors.length, fixes: view!.fixes.map((f) => f.title) });
+  }
+
   await core.EmailAccount.create({ address: 'sender1@gmail.com', appPasswordEncrypted: core.encryptSecret('abcd efgh ijkl mnop'), startedAt: new Date() });
   const queued = await core.queueCampaign(String(campaign._id));
   step('outreach queue', queued);

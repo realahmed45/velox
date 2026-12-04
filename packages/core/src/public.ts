@@ -1,11 +1,12 @@
 // Functions behind the public website: free scan, lead capture, unsubscribe.
 import { FREE_SCAN_LIMITS } from './config/index';
-import { readUnsubscribeToken } from './crypto';
-import { env } from './env';
-import { Business, getSettings, hitRateLimit, Lead, Prospect, Scan, type BusinessDoc, type ScanDoc } from './models/index';
+import { makeReportToken, readReportToken, readUnsubscribeToken } from './crypto';
+import { appUrl, env } from './env';
+import { Business, getSettings, hitRateLimit, Lead, Prospect, Report, Scan, type BusinessDoc, type ScanDoc } from './models/index';
 import { suppress } from './outreach/leads';
 import { cancelPending } from './outreach/sender';
 import { enqueue } from './queue';
+import { engineRows, fixList, topSources } from './scanner/insights';
 import { normalizeDomain, normalizeName } from './scanner/match';
 import { createScan } from './scanner/run';
 
@@ -149,4 +150,72 @@ export async function unsubscribeByToken(token: string): Promise<boolean> {
     await prospect.save();
   }
   return true;
+}
+
+// ── Personal report page (sent to a prospect who replied "yes", or to anyone by hand) ──────────────
+
+/** The private link to a finished scan's report page. Signed, so only links we hand out work. */
+export const reportUrl = (scanId: string) => `${appUrl()}/report/${makeReportToken(scanId)}`;
+
+/** Everything the personal report page shows. Null for a bad token or an unfinished scan. */
+export async function reportView(token: string) {
+  const scanId = readReportToken(token);
+  if (!scanId) return null;
+  const scan = (await Scan.findById(scanId).lean()) as ScanDoc | null;
+  if (!scan || scan.status !== 'done') return null;
+  const business = (await Business.findById(scan.businessId).lean()) as BusinessDoc | null;
+  if (!business) return null;
+  const [prospect, pdf] = await Promise.all([
+    Prospect.findOne({ scanId: scan._id }).select('email').lean(),
+    Report.exists({ scanId: scan._id, kind: 'free_scan' }),
+  ]);
+  const ok = (scan.results ?? []).filter((r) => !r.error);
+  const engines = engineRows(scan);
+  const sources = topSources(scan, normalizeDomain(business.website || business.domain));
+  const example = ok.find((r) => !r.targetMentioned && (r.recommended?.length ?? 0) > 0) ?? ok[0];
+  return {
+    scanId,
+    business: { name: business.name, city: business.city, niche: business.niche },
+    email: prospect?.email || '',
+    createdAt: scan.createdAt,
+    score: scan.score ?? 0,
+    mentions: scan.mentions ?? 0,
+    total: scan.total ?? 0,
+    queryCount: scan.queries?.length ?? 0,
+    engines,
+    competitors: (scan.competitors ?? []).slice(0, 10).map((c) => ({ name: c.name, mentions: c.mentions })),
+    results: ok.map((r) => ({
+      engine: r.engine,
+      query: r.query,
+      targetMentioned: r.targetMentioned,
+      targetRank: r.targetRank ?? null,
+      recommended: (r.recommended ?? []).slice(0, 8).map((x) => x.name),
+    })),
+    example: example ? { engine: example.engine, query: example.query, answer: (example.answerText ?? '').replace(/[*#_`]/g, '').slice(0, 700) } : null,
+    sources: sources.slice(0, 6),
+    fixes: fixList(scan, business, engines, sources).slice(0, 3),
+    hasPdf: !!pdf,
+  };
+}
+
+/** The reply text offered in the admin inbox when a prospect asks for their report. Editable before sending. */
+export function reportReplyDraft(input: { businessName: string; scanId: string; queryCount: number; engineCount: number }): string {
+  return `Hi,
+
+Thanks for getting back to me. Here is the report for ${input.businessName}:
+
+${reportUrl(input.scanId)}
+
+It shows the questions we asked, which AI tools mentioned you, who they recommended instead, and the first things to fix. This was a quick check (${input.queryCount} ${input.queryCount === 1 ? 'question' : 'questions'} on ${input.engineCount} AI tools), so treat it as a first look.
+
+Any questions, just reply here.
+
+Ahmed
+VELOX`;
+}
+
+/** Queue the PDF copy of a report page (made once per scan). */
+export async function ensureReportPdf(scanId: string): Promise<void> {
+  if (await Report.exists({ scanId, kind: 'free_scan' })) return;
+  await enqueue('report.prospect', { scanId }, { unique: true });
 }

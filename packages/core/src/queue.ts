@@ -16,6 +16,7 @@ export type JobType =
   | 'report.freeScan'
   | 'report.audit'
   | 'report.monthly'
+  | 'report.prospect'
   | 'autopilot.run';
 
 const STALE_LOCK_MS = 10 * 60 * 1000;
