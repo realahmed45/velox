@@ -132,6 +132,73 @@ async function main() {
   assert(await core.isSuppressed('jane@zed-family-example.com'), 'address suppressed');
   step('kill switch + one-click unsubscribe');
 
+  // 5b. Full outreach lifecycle with the mock mail transport: send → spacing → follow-up → reply → report → bounce
+  {
+    await core.Settings.updateOne({ key: 'global' }, { $set: { pauseAllSending: false } });
+    const account = (await core.EmailAccount.findOne({ address: 'sender1@gmail.com' }).lean())!;
+    const add = async (name: string, address: string) => {
+      const b = await core.Business.create({ name, normalizedName: core.normalizeName(name), domain: address.split('@')[1], website: 'https://' + address.split('@')[1], city: 'Leeds', niche: 'dentist', emails: [{ address, source: 'website', verifiedMx: true }] });
+      return core.Prospect.create({ businessId: b._id, campaignId: campaign._id, email: address, status: 'new' });
+    };
+    const p1 = await add('Yarrow Dental Rooms', 'hello@yarrow-example.com');
+    const p2 = await add('Quince Street Dental', 'team@quince-example.com');
+    await core.scanCampaign(String(campaign._id));
+    assert((await st(p1._id)).status === 'qualified' && (await st(p2._id)).status === 'qualified', 'new prospects qualified');
+    await core.queueCampaign(String(campaign._id));
+    const inWindow = (from: Date) => {
+      let t = new Date(from);
+      while (!core.isWithinSendWindow(t, 'Europe/London')) t = new Date(t.getTime() + 30 * 60_000);
+      return t;
+    };
+    const first = (await core.OutboundEmail.findOne({ prospectId: p1._id, step: 0 }).lean())!;
+    const second = (await core.OutboundEmail.findOne({ prospectId: p2._id, step: 0 }).lean())!;
+    const t1 = inWindow(new Date(Math.max(first.scheduledFor.getTime(), second.scheduledFor.getTime()) + 60_000));
+    const r1 = await core.processSendQueue(t1);
+    assert(r1.sent === 1, 'one email per account per run (sent ' + r1.sent + ')');
+    const busy = (await core.EmailAccount.findById(account._id).lean())!;
+    const gapMin = (busy.nextSendAt!.getTime() - busy.lastSentAt!.getTime()) / 60_000;
+    assert(gapMin >= 8 && gapMin <= 15, 'next send is 8-15 minutes later (' + gapMin.toFixed(1) + ')');
+    const r1b = await core.processSendQueue(new Date(busy.lastSentAt!.getTime() + 60_000));
+    assert(r1b.sent === 0 && /No account is free/.test(r1b.note ?? ''), 'spacing: same account cannot send again a minute later');
+    await core.EmailAccount.updateOne({ _id: account._id }, { $set: { nextSendAt: null } });
+    const r2 = await core.processSendQueue(inWindow(new Date(t1.getTime() + 20 * 60_000)));
+    assert(r2.sent === 1, 'second email sent after the gap');
+    const sent1 = (await core.OutboundEmail.findById(first._id).lean())!;
+    assert(sent1.status === 'sent' && sent1.messageId && (await st(p1._id)).status === 'contacted', 'first email marked sent, prospect contacted');
+
+    // follow-up 1 after 3 business days, in the same thread, from the same account
+    await core.EmailAccount.updateOne({ _id: account._id }, { $set: { nextSendAt: null } });
+    assert((await core.scheduleFollowUps(new Date())).scheduled === 0, 'no follow-up before 3 business days');
+    const t2 = inWindow(new Date(Date.now() + 6 * 864e5));
+    const fu = await core.scheduleFollowUps(t2);
+    assert(fu.scheduled === 2, 'follow-ups scheduled (' + fu.scheduled + ')');
+    const fu1 = (await core.OutboundEmail.findOne({ prospectId: p1._id, step: 1 }).lean())!;
+    assert(fu1.subject === sent1.subject && !/^re:/i.test(fu1.subject) && fu1.bodyText.includes('unsubscribe') && String(fu1.emailAccountId) === String(account._id), 'follow-up keeps subject, footer and account');
+
+    // p1 replies "yes" → sequence stops, status interested, one-click report reply
+    const replyRaw = ['From: Yarrow Dental <hello@yarrow-example.com>', 'To: sender1@gmail.com', 'Subject: Re: ' + sent1.subject, 'Message-ID: <reply-1@yarrow-example.com>', 'In-Reply-To: ' + sent1.messageId, 'References: ' + sent1.messageId, 'Date: ' + new Date().toUTCString(), 'Content-Type: text/plain; charset=utf-8', '', 'Yes please, send the report over.', '', 'On Mon, Ahmed wrote:', '> I asked a few AI assistants'].join('\r\n');
+    assert((await core.processIncomingMail(account, replyRaw)) === 'reply', 'reply recognised');
+    assert((await core.processIncomingMail(account, replyRaw)) === 'ignored', 'same reply is not stored twice');
+    const inbound = (await core.InboundReply.findOne({ prospectId: p1._id }).lean())!;
+    assert(inbound.classification === 'interested' && inbound.bodyText === 'Yes please, send the report over.', 'reply classified, quoted text stripped (' + inbound.classification + ')');
+    assert((await st(p1._id)).status === 'interested' && (await core.OutboundEmail.findById(fu1._id).lean())!.status === 'cancelled', 'reply stops the follow-ups');
+    const p1scan = String((await st(p1._id)).scanId);
+    await core.sendManualReply(String(inbound._id), core.reportReplyDraft({ businessName: 'Yarrow Dental Rooms', scanId: p1scan, queryCount: 2, engineCount: 3 }));
+    const after = (await core.InboundReply.findById(inbound._id).lean())!;
+    assert(after.handled && after.responses.length === 1 && after.responses[0].bodyText.includes('/report/' + p1scan), 'report reply sent in the thread');
+
+    // p2: follow-up goes out, then the address bounces → suppressed, sequence stops
+    const r3 = await core.processSendQueue(t2);
+    assert(r3.sent === 1 && (await st(p2._id)).status === 'followed_up', 'follow-up sent to the prospect who did not reply');
+    const bounceRaw = ['From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>', 'To: sender1@gmail.com', 'Subject: Delivery Status Notification (Failure)', 'Message-ID: <bounce-1@googlemail.com>', 'X-Failed-Recipients: team@quince-example.com', 'Date: ' + new Date().toUTCString(), 'Content-Type: text/plain; charset=utf-8', '', 'Address not found. Your message was not delivered to team@quince-example.com.', 'The response was: 550 5.1.1 The email account that you tried to reach does not exist.'].join('\r\n');
+    assert((await core.processIncomingMail(account, bounceRaw)) === 'bounce', 'bounce recognised');
+    assert((await st(p2._id)).status === 'bounced' && (await core.isSuppressed('team@quince-example.com')), 'bounced address suppressed');
+    assert((await core.scheduleFollowUps(new Date(Date.now() + 30 * 864e5))).scheduled === 0, 'no more follow-ups for replied or bounced prospects');
+    const unrelated = ['From: someone@else-example.com', 'To: sender1@gmail.com', 'Subject: hello', 'Message-ID: <x@else-example.com>', '', 'Unrelated mail'].join('\r\n');
+    assert((await core.processIncomingMail(account, unrelated)) === 'ignored', 'unrelated mail is left alone');
+    step('outreach lifecycle: send, spacing, follow-up, reply, report reply, bounce');
+  }
+
   // 6. Payments → client → onboarding → audit scan → reports
   const summary = await core.handleCreemEvent({ eventType: 'checkout.completed', object: { id: 'ch_1', metadata: { plan: 'starter' }, customer: { id: 'cust_1', email: 'client@acme-example.com', name: 'Acme Owner' }, subscription: { id: 'sub_1' }, product: { id: 'prod_unknown' } } });
   step('creem webhook', summary);

@@ -2,6 +2,7 @@ import { ImapFlow } from 'imapflow';
 import nodemailer from 'nodemailer';
 import { SEND_RULES } from '../config/index';
 import { decryptSecret } from '../crypto';
+import { isMock } from '../env';
 import { EmailAccount, OutboundEmail, type EmailAccountDoc } from '../models/index';
 
 type AccountLike = Pick<EmailAccountDoc, 'address' | 'appPasswordEncrypted'>;
@@ -43,7 +44,12 @@ export function imapClient(address: string, appPassword: string): ImapFlow {
   });
 }
 
-export const transportFor = (a: AccountLike) => smtpTransport(a.address, decryptSecret(a.appPasswordEncrypted));
+/**
+ * Transport used for real sending. With SCAN_MOCK=1 nothing leaves the machine: the findings in mock emails are
+ * fake, so they must never reach a real inbox.
+ */
+export const transportFor = (a: AccountLike) =>
+  isMock() ? nodemailer.createTransport({ jsonTransport: true }) : smtpTransport(a.address, decryptSecret(a.appPasswordEncrypted));
 export const imapFor = (a: AccountLike) => imapClient(a.address, decryptSecret(a.appPasswordEncrypted));
 
 /** "Test connection" on save: verifies both SMTP and IMAP logins. Never logs the password. */

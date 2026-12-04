@@ -15,6 +15,7 @@ const ITEMS = [
   { href: '/admin/accounts', label: 'Email accounts' },
   { href: '/admin/reports', label: 'Reports' },
   { href: '/admin/settings', label: 'Settings' },
+  { href: '/admin/setup', label: 'Setup check' },
 ];
 
 export function AdminNav({ email, unhandled }: { email: string; unhandled: number }) {

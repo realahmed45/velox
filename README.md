@@ -26,7 +26,7 @@ For local work set `APP_URL=http://localhost:3000`.
 
 **No API keys yet?** Set `SCAN_MOCK=1` in `.env`. Every AI engine, the email writer and the reply classifier
 then return fake answers, so you can click through the whole product (free scan, admin, portal) for free.
-Remove it before going live.
+In this mode outreach emails are not really sent and inboxes are not read. Remove it before going live.
 
 Checks:
 
@@ -45,8 +45,9 @@ npm run typecheck
    pasted `.env` block). Both services pick them up and redeploy.
 4. `velox-web` → **Settings → Custom Domains** → add `velox.click` and `www.velox.click`, then set the DNS records
    Render shows at your domain registrar.
-5. Open `https://velox.click/admin`, log in, and press **Run test job** on the Today page. It should turn "done"
-   within a few seconds, which proves the web app, database and worker are connected.
+5. Open `https://velox.click/admin`, log in, and open **Setup check** → **Run all checks**. It makes one small real
+   request to every service (database, worker, each AI engine, Resend, Creem, Google Places, each Gmail account)
+   and shows what works, what does not, and how to fix it. Run it again after every change to the environment.
 
 Both services need a paid instance type (Starter). The free web tier sleeps after inactivity, which breaks
 Creem webhooks, and Render has no free background workers.

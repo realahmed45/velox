@@ -1,7 +1,7 @@
 import { simpleParser, type ParsedMail } from 'mailparser';
 import { SEND_RULES } from '../config/index';
 import { button, esc, notifyAdmin } from '../email/resend';
-import { appUrl } from '../env';
+import { appUrl, isMock } from '../env';
 import { Business, EmailAccount, InboundReply, OutboundEmail, Prospect, type EmailAccountDoc, type OutboundEmailDoc } from '../models/index';
 import { errorMessage } from '../scanner/http';
 import { checkAccountHealth, imapFor, pauseAccount } from './accounts';
@@ -165,8 +165,16 @@ async function handleReply(account: EmailAccountDoc, mail: ParsedMail): Promise<
   return true;
 }
 
+/** One raw message from an inbox: a bounce, a reply in one of our threads, or something to ignore. */
+export async function processIncomingMail(account: EmailAccountDoc, source: Buffer | string): Promise<'bounce' | 'reply' | 'ignored'> {
+  const mail = await simpleParser(source);
+  if (isBounce(mail)) return (await handleBounce(account, mail)) ? 'bounce' : 'ignored';
+  return (await handleReply(account, mail)) ? 'reply' : 'ignored';
+}
+
 /** Reads new INBOX messages for one account: bounces, then replies. */
 export async function pollAccount(account: EmailAccountDoc): Promise<{ replies: number; bounces: number }> {
+  if (isMock()) return { replies: 0, bounces: 0 }; // mock mode never talks to Gmail
   const client = imapFor(account);
   client.on('error', () => {});
   let replies = 0;
@@ -196,10 +204,9 @@ export async function pollAccount(account: EmailAccountDoc): Promise<{ replies: 
 
     for (const { source } of mails) {
       try {
-        const mail = await simpleParser(source);
-        if (isBounce(mail)) {
-          if (await handleBounce(account, mail)) bounces++;
-        } else if (await handleReply(account, mail)) replies++;
+        const kind = await processIncomingMail(account, source);
+        if (kind === 'bounce') bounces++;
+        else if (kind === 'reply') replies++;
       } catch (err) {
         console.error(`[inbox] ${account.address}: failed to process a message:`, errorMessage(err));
       }
