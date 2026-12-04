@@ -24,3 +24,4 @@ export * from './outreach/dailyReport';
 export * from './delivery/creem';
 export * from './delivery/clients';
 export * from './public';
+export * from './outreach/overview';

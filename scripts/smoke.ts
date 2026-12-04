@@ -197,6 +197,17 @@ async function main() {
     const unrelated = ['From: someone@else-example.com', 'To: sender1@gmail.com', 'Subject: hello', 'Message-ID: <x@else-example.com>', '', 'Unrelated mail'].join('\r\n');
     assert((await core.processIncomingMail(account, unrelated)) === 'ignored', 'unrelated mail is left alone');
     step('outreach lifecycle: send, spacing, follow-up, reply, report reply, bounce');
+
+    // Admin overview: campaign stage + today's recommendations
+    const prog = await core.campaignProgress();
+    const leeds = prog.campaigns.find((c) => c.id === String(campaign._id))!;
+    assert(leeds.emailed >= 2 && leeds.day && leeds.expectedDays! >= leeds.day && leeds.handledBy === 'manual', 'campaign progress (' + JSON.stringify({ stage: leeds.stage, day: leeds.day, of: leeds.expectedDays, emailed: leeds.emailed }) + ')');
+    const recs = await core.todayRecommendations();
+    assert(recs.some((r) => /Autopilot is off/.test(r.title)) && recs.some((r) => /new campaign/.test(r.title)), 'recommendations mention autopilot and new campaigns');
+    await core.Settings.updateOne({ key: 'global' }, { $set: { autopilot: true } });
+    assert((await core.campaignProgress()).campaigns[0].handledBy === 'autopilot', 'autopilot shown as running the campaign');
+    await core.Settings.updateOne({ key: 'global' }, { $set: { autopilot: false } });
+    step('admin overview', { stage: leeds.stageLabel, day: leeds.day + ' of about ' + leeds.expectedDays, recommendations: recs.map((r) => r.title) });
   }
 
   // 6. Payments → client → onboarding → audit scan → reports

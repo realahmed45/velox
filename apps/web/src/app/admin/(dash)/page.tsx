@@ -1,6 +1,7 @@
 import { connectDb } from '@velox/core/db';
 import { Campaign, getSettings, Job } from '@velox/core/models';
 import { computeDailyStats } from '@velox/core/outreach/dailyReport';
+import { campaignProgress, todayRecommendations } from '@velox/core/outreach/overview';
 import { engineStatus } from '@velox/core/scanner/engines';
 import Link from 'next/link';
 import { label, usd } from '@/components/admin/format';
@@ -21,7 +22,9 @@ export default async function TodayPage() {
     Campaign.find({}).sort({ active: -1, createdAt: -1 }).lean(),
     Job.countDocuments({ status: 'failed', updatedAt: { $gte: new Date(Date.now() - 864e5) } }),
   ]);
+  const [recs, progress] = await Promise.all([todayRecommendations(), campaignProgress()]);
   const engines = engineStatus();
+  const recBadge = { do: ['badge-gold', 'to do'], warn: ['badge-bad', 'problem'], info: ['badge', 'info'] } as const;
   const capReached = stats.scanSpendUsd >= stats.spendCapUsd;
   const replyLine = Object.entries(stats.replies).map(([k, v]) => `${label(k)} ${v}`).join(' · ');
 
@@ -33,6 +36,73 @@ export default async function TodayPage() {
         <Toggle url="/api/admin/settings" name="autopilot" value={!!settings.autopilot} label="Autopilot" hint="When ON, the worker presses the three buttons for every active campaign each weekday." />
         <Toggle url="/api/admin/settings" name="pauseAllSending" value={!!settings.pauseAllSending} label="Pause all sending" danger hint="Kill switch. When ON, no outreach email leaves any account." />
       </div>
+
+      <Section title="Recommended for today">
+        <ul className="divide-y divide-ink-600">
+          {recs.map((r) => (
+            <li key={r.title} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 py-3 text-sm first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <p className="font-bold">
+                  <span className={`${recBadge[r.level][0]} mr-2`}>{recBadge[r.level][1]}</span>
+                  {r.title}
+                </p>
+                <p className="mt-1 text-bone-muted">{r.detail}</p>
+              </div>
+              {r.href && (
+                <Link href={r.href} className="btn-outline btn-sm shrink-0">
+                  {r.action ?? 'Open'}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title="Campaigns in progress" right={<Link href="/admin/campaigns" className="btn-outline btn-sm">All campaigns</Link>}>
+        {progress.campaigns.filter((c) => c.active).length === 0 ? (
+          <p className="text-sm text-bone-dim">No active campaign.</p>
+        ) : (
+          <TableWrap>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Campaign</th>
+                  <th>Stage</th>
+                  <th>Day</th>
+                  <th>Waiting</th>
+                  <th>Emailed</th>
+                  <th>Interested</th>
+                  <th>Run by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {progress.campaigns
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <Link href={`/admin/prospects?campaign=${c.id}`} className="font-semibold text-gold hover:underline">
+                          {c.name}
+                        </Link>
+                        <span className="mt-1 block max-w-md text-xs text-bone-dim">{c.next}</span>
+                      </td>
+                      <td>
+                        <span className={c.stage === 'finished' ? 'badge-warn' : c.stage === 'not_started' ? 'badge' : 'badge-ok'}>{c.stageLabel}</span>
+                      </td>
+                      <td className="whitespace-nowrap">{c.day ? `${c.day} of about ${c.expectedDays}` : '—'}</td>
+                      <td>{c.waiting}</td>
+                      <td>{c.emailed}</td>
+                      <td>{c.interested}</td>
+                      <td>
+                        <span className={c.handledBy === 'autopilot' ? 'badge-ok' : 'badge-warn'}>{c.handledBy === 'autopilot' ? 'Autopilot' : 'You (manual)'}</span>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </Section>
 
       <Section title="Daily flow">
         <TodayPanel campaigns={campaigns.map((c) => ({ id: String(c._id), name: c.name, niche: c.niche, city: c.city, active: c.active }))} />
