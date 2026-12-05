@@ -1,5 +1,4 @@
 import { connectDb } from '@velox/core/db';
-import { RateLimitError } from '@velox/core/public';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 
@@ -53,7 +52,6 @@ export function route<P = Record<string, string>>(fn: (req: NextRequest, params:
         return fail(400, err.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; '));
       }
       if (err instanceof ApiError) return fail(err.status, err.message);
-      if (err instanceof RateLimitError) return fail(429, err.message);
       console.error(`[api] ${req.method} ${new URL(req.url).pathname} failed:`, err instanceof Error ? err.stack ?? err.message : err);
       return fail(500, 'Something went wrong. Please try again.');
     }

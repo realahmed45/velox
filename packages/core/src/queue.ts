@@ -1,24 +1,7 @@
 import { Job, type JobDoc } from './models';
 
-export type JobType =
-  | 'test.echo'
-  | 'scan.run'
-  | 'scan.city'
-  | 'leads.find'
-  | 'outreach.queue'
-  | 'outreach.send'
-  | 'outreach.followups'
-  | 'inbox.poll'
-  | 'clients.weeklyScan'
-  | 'clients.monthlyReport'
-  | 'accounts.resetDaily'
-  | 'report.daily'
-  | 'report.freeScan'
-  | 'report.audit'
-  | 'report.monthly'
-  | 'report.prospect'
-  | 'delivery.kit'
-  | 'autopilot.run';
+// Job types grow with each build phase. Phase 1: the test job and the price-data import.
+export type JobType = 'test.echo' | 'data.import';
 
 const STALE_LOCK_MS = 10 * 60 * 1000;
 

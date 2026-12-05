@@ -8,12 +8,8 @@ const schema = z
   .object({
     autopilot: z.boolean(),
     pauseAllSending: z.boolean(),
-    maxDailyScanSpendUsd: z.number().min(0).max(1000).nullable(),
-    qualifyMaxScore: z.number().int().min(0).max(100),
     sendWindowStartHour: hour,
     sendWindowEndHour: hour,
-    freeScanPerIpPerDay: z.number().int().min(1).max(100),
-    freeScanSitewidePerHour: z.number().int().min(1).max(1000),
     placesMaxResults: z.number().int().min(1).max(60),
   })
   .partial()

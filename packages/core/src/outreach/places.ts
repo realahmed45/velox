@@ -1,5 +1,5 @@
 import { requireEnv } from '../env';
-import { fetchJson, withRetry } from '../scanner/http';
+import { fetchJson, withRetry } from '../http';
 
 export interface PlaceResult {
   placeId: string;

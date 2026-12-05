@@ -1,6 +1,6 @@
-import { estimateCost } from '../config/index';
+import { estimateWriterCost } from '../config/index';
 import { requireEnv } from '../env';
-import { fetchJson, withRetry } from '../scanner/http';
+import { fetchJson, withRetry } from '../http';
 
 /** Calls the Gemini writer model and forces a JSON response. Returns parsed data + estimated cost. */
 export async function geminiJson<T>(prompt: string, opts: { temperature?: number; timeoutMs?: number } = {}): Promise<{ data: T; costUsd: number }> {
@@ -21,7 +21,7 @@ export async function geminiJson<T>(prompt: string, opts: { temperature?: number
   );
   const text: string = (res?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
   const u = res?.usageMetadata ?? {};
-  const costUsd = estimateCost('writer', u.promptTokenCount, (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0));
+  const costUsd = estimateWriterCost(u.promptTokenCount, (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0));
   const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
   try {
     return { data: JSON.parse(cleaned) as T, costUsd };

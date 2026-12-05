@@ -1,7 +1,7 @@
 import dns from 'node:dns/promises';
 import { LEAD_CONFIG } from '../config/index';
 import { appUrl } from '../env';
-import { normalizeDomain } from '../scanner/match';
+import { normalizeDomain } from '../domain';
 
 export interface FoundEmail {
   address: string;

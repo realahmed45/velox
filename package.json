@@ -22,7 +22,8 @@
     "gen-secrets": "tsx scripts/gen-secrets.ts",
     "test": "tsx --test packages/core/test/*.test.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "dev:db": "tsx scripts/dev-db.ts"
+    "dev:db": "tsx scripts/dev-db.ts",
+    "import-data": "tsx scripts/import-data.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

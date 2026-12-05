@@ -1,5 +1,6 @@
 import mongoose, { Schema, type Model } from 'mongoose';
 import type * as T from './types';
+import { AGENCY_STATUSES, PROSPECT_STATUSES, REPLY_CLASSES } from './types';
 
 export * from './types';
 
@@ -11,143 +12,154 @@ function def<T>(name: string, schema: Schema<any>): Model<T> {
   return (mongoose.models[name] as unknown as Model<T>) ?? (mongoose.model(name, schema) as unknown as Model<T>);
 }
 
-// ── Business ────────────────────────────────────────────────────────────────
-const BusinessSchema = new Schema<any>(
+const CONFIDENCE = ['confirmed', 'likely', 'assumed'];
+
+// ── Tool (price data: data/agencies_tools.csv) ──────────────────────────────
+const ToolSchema = new Schema<any>(
+  {
+    key: { type: String, required: true, unique: true },
+    name: { type: String, required: true },
+    category: { type: String, default: '', index: true },
+    pricePerSeatUsd: { type: Number, default: null },
+    flatMonthlyUsd: { type: Number, default: null },
+    replaceable: { type: Boolean, default: false },
+    replacement: { type: String, default: '' },
+    detectionDnsTxt: { type: [String], default: [] },
+    detectionScriptHosts: { type: [String], default: [] },
+    priceCheckedAt: { type: String, default: '' },
+    raw: { type: Mixed, default: {} },
+  },
+  ts,
+);
+export const Tool = def<T.ToolDoc>('Tool', ToolSchema);
+
+// ── Replacement (data/opensource_replacements.csv) ──────────────────────────
+const ReplacementSchema = new Schema<any>(
+  {
+    key: { type: String, required: true, unique: true },
+    name: { type: String, required: true },
+    replaces: { type: String, default: '' },
+    licence: { type: String, default: '' },
+    allowedForClients: { type: Boolean, default: true },
+    raw: { type: Mixed, default: {} },
+  },
+  ts,
+);
+export const Replacement = def<T.ReplacementDoc>('Replacement', ReplacementSchema);
+
+// ── Agency ──────────────────────────────────────────────────────────────────
+const AgencySchema = new Schema<any>(
   {
     name: { type: String, required: true, trim: true },
-    normalizedName: { type: String, required: true, index: true },
-    domain: { type: String, default: '', index: true },
+    domain: { type: String, default: '' },
     website: { type: String, default: '' },
-    phone: { type: String, default: '' },
     address: { type: String, default: '' },
-    city: { type: String, default: '' },
-    country: { type: String, default: '' },
-    niche: { type: String, default: '' },
+    city: { type: String, default: '', index: true },
+    country: { type: String, default: '', index: true },
+    timezone: { type: String, default: '' },
+    phone: { type: String, default: '' },
     googlePlaceId: { type: String, unique: true, sparse: true },
-    emails: [
-      {
-        _id: false,
-        address: { type: String, required: true },
-        source: { type: String, enum: ['website', 'manual'], default: 'website' },
-        verifiedMx: { type: Boolean, default: false },
-      },
-    ],
     rating: Number,
     reviewCount: Number,
-    latestScore: Number,
-    latestScanId: { type: ObjectId, ref: 'Scan' },
+    source: { type: String, enum: ['places', 'csv', 'manual'], default: 'manual' },
+    sizeBand: { type: String, default: '' },
+    headcountEstimate: { type: Number, default: null },
+    headcountSource: { type: String, default: '' },
+    headcountConfidence: { type: String, enum: ['high', 'medium', 'low', ''], default: '' },
+    sellsDevelopment: { type: Boolean, default: false },
+    holdingGroup: { type: String, default: '' },
+    status: { type: String, enum: AGENCY_STATUSES, default: 'new', index: true },
+    skipReason: { type: String, default: '' },
+    researchedAt: Date,
+    researchError: String,
+    notes: { type: String, default: '' },
   },
   ts,
 );
-BusinessSchema.index({ normalizedName: 1, domain: 1, city: 1 });
-export const Business = def<T.BusinessDoc>('Business', BusinessSchema);
+// One record per domain (agencies without a website are allowed and not deduplicated).
+AgencySchema.index({ domain: 1 }, { unique: true, partialFilterExpression: { domain: { $gt: '' } } });
+export const Agency = def<T.AgencyDoc>('Agency', AgencySchema);
 
-// ── ScanQuery ───────────────────────────────────────────────────────────────
-const ScanQuerySchema = new Schema<any>(
+// ── Contact ─────────────────────────────────────────────────────────────────
+const ContactSchema = new Schema<any>(
   {
-    niche: { type: String, required: true, lowercase: true, trim: true, index: true }, // "*" = all niches
-    template: { type: String, required: true },
-    active: { type: Boolean, default: true },
+    agencyId: { type: ObjectId, ref: 'Agency', required: true, index: true },
+    firstName: { type: String, default: '' },
+    lastName: { type: String, default: '' },
+    role: { type: String, default: '' },
+    email: { type: String, required: true, lowercase: true, trim: true },
+    sourceUrl: { type: String, default: '' },
+    verifiedMx: { type: Boolean, default: false },
+    generic: { type: Boolean, default: false },
   },
   ts,
 );
-export const ScanQuery = def<T.ScanQueryDoc>('ScanQuery', ScanQuerySchema);
+ContactSchema.index({ agencyId: 1, email: 1 }, { unique: true });
+export const Contact = def<T.ContactDoc>('Contact', ContactSchema);
 
-// ── Scan ────────────────────────────────────────────────────────────────────
-const RecommendedSchema = new Schema<any>(
-  { name: { type: String, required: true }, domain: { type: String, default: null }, rank: { type: Number, default: 0 } },
-  { _id: false },
-);
-const ScanResultSchema = new Schema<any>(
+// ── ToolDetection ───────────────────────────────────────────────────────────
+const ToolDetectionSchema = new Schema<any>(
   {
-    engine: { type: String, required: true },
-    query: { type: String, required: true },
-    answerText: { type: String, default: '' },
-    citations: { type: [String], default: [] },
-    recommended: { type: [RecommendedSchema], default: [] },
-    targetMentioned: { type: Boolean, default: false },
-    targetRank: { type: Number, default: null },
-    error: String,
-    source: { type: String, enum: ['api', 'cache', 'manual'], default: 'api' },
-    costUsd: { type: Number, default: 0 },
-  },
-  { _id: false },
-);
-const ScanSchema = new Schema<any>(
-  {
-    businessId: { type: ObjectId, ref: 'Business', required: true, index: true },
-    type: { type: String, enum: ['free', 'outreach', 'audit', 'weekly', 'manual'], required: true },
-    queries: { type: [String], default: [] },
-    engines: { type: [String], default: [] },
-    results: { type: [ScanResultSchema], default: [] },
-    score: { type: Number, default: 0 },
-    mentions: { type: Number, default: 0 },
-    total: { type: Number, default: 0 },
-    avgRank: { type: Number, default: null },
-    competitors: [{ _id: false, name: String, domain: { type: String, default: null }, mentions: Number }],
-    costUsd: { type: Number, default: 0 },
-    status: { type: String, enum: ['queued', 'running', 'done', 'failed'], default: 'queued', index: true },
-    progress: { done: { type: Number, default: 0 }, total: { type: Number, default: 0 }, message: { type: String, default: '' } },
-    error: String,
-    unlocked: { type: Boolean, default: false }, // free scan: email captured → full report visible
-    ip: String,
+    agencyId: { type: ObjectId, ref: 'Agency', required: true, index: true },
+    toolKey: { type: String, required: true },
+    toolName: { type: String, required: true },
+    category: { type: String, default: '' },
+    confidence: { type: String, enum: CONFIDENCE, required: true },
+    evidence: [{ _id: false, type: { type: String, required: true }, detail: { type: String, default: '' }, url: String }],
   },
   ts,
 );
-ScanSchema.index({ businessId: 1, createdAt: -1 });
-ScanSchema.index({ type: 1, createdAt: -1 });
-export const Scan = def<T.ScanDoc>('Scan', ScanSchema);
+ToolDetectionSchema.index({ agencyId: 1, toolKey: 1 }, { unique: true });
+export const ToolDetection = def<T.ToolDetectionDoc>('ToolDetection', ToolDetectionSchema);
 
-// ── AnswerCache (identical engine+query within 24h → reuse) ────────────────
-const AnswerCacheSchema = new Schema<any>({
-  engine: { type: String, required: true },
-  queryKey: { type: String, required: true },
-  answerText: String,
-  citations: [String],
-  recommended: [RecommendedSchema],
-  createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 },
-});
-AnswerCacheSchema.index({ engine: 1, queryKey: 1 });
-export const AnswerCache = def<T.AnswerCacheDoc>('AnswerCache', AnswerCacheSchema);
-
-// ── Campaign ────────────────────────────────────────────────────────────────
-const CampaignSchema = new Schema<any>(
+// ── CostEstimate (one current estimate per agency) ──────────────────────────
+const CostEstimateSchema = new Schema<any>(
   {
-    name: { type: String, required: true },
-    niche: { type: String, required: true },
-    city: { type: String, required: true },
-    country: { type: String, default: '' },
-    timezone: { type: String, required: true, default: 'Europe/London' },
-    active: { type: Boolean, default: true },
-    dailyLimit: { type: Number, default: 30 },
-    lastFoundAt: Date,
-    lastScannedAt: Date,
-    lastQueuedAt: Date,
+    agencyId: { type: ObjectId, ref: 'Agency', required: true, unique: true },
+    headcount: { type: Number, required: true },
+    lines: [
+      {
+        _id: false,
+        toolKey: String,
+        toolName: String,
+        category: String,
+        seats: Number,
+        pricePerSeatUsd: Number,
+        monthlyUsd: Number,
+        source: { type: String, enum: ['detected', 'assumed'] },
+        confidence: { type: String, enum: CONFIDENCE },
+        replaceable: Boolean,
+        replacement: String,
+      },
+    ],
+    monthlyLowUsd: Number,
+    monthlyBaseUsd: Number,
+    monthlyHighUsd: Number,
+    replaceableLowUsd: Number,
+    replaceableBaseUsd: Number,
+    replaceableHighUsd: Number,
+    veloxFeeUsd: Number,
+    savingMonthlyUsd: Number,
+    savingYearlyUsd: Number,
   },
   ts,
 );
-export const Campaign = def<T.CampaignDoc>('Campaign', CampaignSchema);
+export const CostEstimate = def<T.CostEstimateDoc>('CostEstimate', CostEstimateSchema);
 
-// ── Prospect ────────────────────────────────────────────────────────────────
-import { PROSPECT_STATUSES, REPLY_CLASSES } from './types';
-
+// ── Prospect (one per agency) ───────────────────────────────────────────────
 const ProspectSchema = new Schema<any>(
   {
-    businessId: { type: ObjectId, ref: 'Business', required: true, unique: true },
-    campaignId: { type: ObjectId, ref: 'Campaign', required: true, index: true },
-    email: { type: String, default: '', lowercase: true, index: true },
-    status: { type: String, enum: PROSPECT_STATUSES, default: 'new', index: true },
-    skipReason: String,
-    score: Number,
-    mentions: Number,
-    total: Number,
-    exampleQuery: String,
-    topCompetitors: { type: [String], default: [] },
-    scanId: { type: ObjectId, ref: 'Scan' },
+    agencyId: { type: ObjectId, ref: 'Agency', required: true, unique: true },
+    contactId: { type: ObjectId, ref: 'Contact' },
+    email: { type: String, default: '', lowercase: true, trim: true, index: true },
+    status: { type: String, enum: PROSPECT_STATUSES, default: 'qualified', index: true },
+    skipReason: { type: String, default: '' },
+    draft: { type: { _id: false, subject: String, body: String, edited: { type: Boolean, default: false }, approvedAt: Date }, default: null },
     lastContactAt: Date,
     followUpCount: { type: Number, default: 0 },
-    followUpNotBefore: Date, // pushed back by out-of-office replies
-    emailAccountId: { type: ObjectId, ref: 'EmailAccount' }, // account that owns the thread
+    followUpNotBefore: Date,
+    emailAccountId: { type: ObjectId, ref: 'EmailAccount' },
+    estimateSentAt: Date,
   },
   ts,
 );
@@ -235,112 +247,16 @@ const SuppressionSchema = new Schema<any>(
 );
 export const Suppression = def<T.SuppressionDoc>('Suppression', SuppressionSchema);
 
-// ── Lead (inbound) ──────────────────────────────────────────────────────────
-const LeadSchema = new Schema<any>(
-  {
-    businessId: { type: ObjectId, ref: 'Business' },
-    name: String,
-    email: { type: String, required: true, lowercase: true, index: true },
-    message: String,
-    scanId: { type: ObjectId, ref: 'Scan' },
-    source: { type: String, enum: ['free_scan', 'contact_form'], default: 'free_scan' },
-    status: { type: String, enum: ['new', 'contacted', 'won', 'lost'], default: 'new' },
-    reportSentAt: Date,
-  },
-  ts,
-);
-export const Lead = def<T.LeadDoc>('Lead', LeadSchema);
-
-// ── Client ──────────────────────────────────────────────────────────────────
+// ── Client (existing clients are never emailed) ─────────────────────────────
 const ClientSchema = new Schema<any>(
   {
-    businessId: { type: ObjectId, ref: 'Business' },
-    contactName: { type: String, default: '' },
-    email: { type: String, required: true, lowercase: true, index: true },
-    plan: { type: String, enum: ['audit', 'starter', 'growth'], required: true },
-    status: { type: String, enum: ['onboarding', 'active', 'paused', 'cancelled'], default: 'onboarding', index: true },
-    locations: [{ _id: false, city: String, address: String }],
-    services: { type: [String], default: [] },
-    targetQueries: { type: [String], default: [] },
-    creemCustomerId: { type: String, index: true },
-    creemSubscriptionId: { type: String, index: true },
-    startedAt: { type: Date, default: Date.now },
-    cancelledAt: Date,
-    onboardingCompletedAt: Date,
-    onboarding: {
-      businessName: { type: String, default: '' },
-      websiteUrl: { type: String, default: '' },
-      cmsType: { type: String, default: '' },
-      googleProfileAccess: { type: Boolean, default: false },
-      customerQuestions: { type: [String], default: [] },
-      knownCompetitors: { type: [String], default: [] },
-      approvalContact: { type: String, default: '' },
-      notes: { type: String, default: '' },
-    },
-    adminNotes: { type: String, default: '' },
-    walkthroughVideoUrl: { type: String, default: '' },
+    name: { type: String, required: true, trim: true },
+    domain: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    notes: { type: String, default: '' },
   },
   ts,
 );
 export const Client = def<T.ClientDoc>('Client', ClientSchema);
-
-// ── Task ────────────────────────────────────────────────────────────────────
-const TaskSchema = new Schema<any>(
-  {
-    clientId: { type: ObjectId, ref: 'Client', required: true, index: true },
-    templateKey: { type: String, required: true },
-    title: { type: String, required: true },
-    description: { type: String, default: '' },
-    howTo: { type: String, default: '' },
-    category: { type: String, enum: ['foundation', 'website', 'citations', 'reviews', 'content'], required: true },
-    status: { type: String, enum: ['todo', 'in_progress', 'done', 'blocked'], default: 'todo' },
-    recurring: { type: Boolean, default: false },
-    dueDate: Date,
-    completedAt: Date,
-    proofUrl: String,
-    notes: String,
-    order: { type: Number, default: 0 },
-    kit: { type: [{ _id: false, label: String, where: String, content: String, kind: { type: String, enum: ['text', 'code'], default: 'text' } }], default: [] },
-    kitGeneratedAt: Date,
-    clientDoneAt: Date,
-  },
-  ts,
-);
-export const Task = def<T.TaskDoc>('Task', TaskSchema);
-
-// ── Report (PDF stored in Mongo; Render disks are ephemeral) ────────────────
-const ReportSchema = new Schema<any>(
-  {
-    clientId: { type: ObjectId, ref: 'Client', index: true },
-    scanId: { type: ObjectId, ref: 'Scan' },
-    kind: { type: String, enum: ['monthly', 'audit', 'free_scan'], default: 'monthly' },
-    title: String,
-    periodStart: Date,
-    periodEnd: Date,
-    scoreStart: Number,
-    scoreEnd: Number,
-    tasksCompleted: [{ type: ObjectId, ref: 'Task' }],
-    pdfUrl: String,
-    pdfData: { type: Buffer, select: false },
-    sentAt: Date,
-  },
-  ts,
-);
-export const Report = def<T.ReportDoc>('Report', ReportSchema);
-
-// ── User (portal login) ─────────────────────────────────────────────────────
-const UserSchema = new Schema<any>(
-  {
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    role: { type: String, enum: ['admin', 'client'], default: 'client' },
-    clientId: { type: ObjectId, ref: 'Client' },
-    magicLinkTokenHash: String,
-    magicLinkExpiresAt: Date,
-    lastLoginAt: Date,
-  },
-  ts,
-);
-export const User = def<T.UserDoc>('User', UserSchema);
 
 // ── Job (queue) ─────────────────────────────────────────────────────────────
 const JobSchema = new Schema<any>(
@@ -374,42 +290,24 @@ const DailyReportSchema = new Schema<any>(
 );
 export const DailyReport = def<T.DailyReportDoc>('DailyReport', DailyReportSchema);
 
-// ── Spend (per UTC day) ─────────────────────────────────────────────────────
-const SpendSchema = new Schema<any>(
-  {
-    date: { type: String, required: true, unique: true }, // YYYY-MM-DD (UTC)
-    scanUsd: { type: Number, default: 0 },
-    writerUsd: { type: Number, default: 0 },
-    calls: { type: Number, default: 0 },
-  },
-  ts,
-);
-export const Spend = def<T.SpendDoc>('Spend', SpendSchema);
-
 // ── Settings (singleton, key = "global") ────────────────────────────────────
 const SettingsSchema = new Schema<any>(
   {
     key: { type: String, default: 'global', unique: true },
     autopilot: { type: Boolean, default: false },
     pauseAllSending: { type: Boolean, default: false },
-    maxDailyScanSpendUsd: Number, // overrides MAX_DAILY_SCAN_SPEND_USD when set
-    qualifyMaxScore: { type: Number, default: 20 },
     sendWindowStartHour: { type: Number, default: 9 },
     sendWindowEndHour: { type: Number, default: 17 },
-    freeScanPerIpPerDay: { type: Number, default: 3 },
-    freeScanSitewidePerHour: { type: Number, default: 20 },
     placesMaxResults: { type: Number, default: 60 },
+    dataImportedAt: Date,
+    dataImportSummary: { type: String, default: '' },
   },
   ts,
 );
 export const Settings = def<T.SettingsDoc>('Settings', SettingsSchema);
 
 export async function getSettings(): Promise<T.SettingsDoc> {
-  const doc = await Settings.findOneAndUpdate(
-    { key: 'global' },
-    { $setOnInsert: { key: 'global' } },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
-  ).lean();
+  const doc = await Settings.findOneAndUpdate({ key: 'global' }, { $setOnInsert: { key: 'global' } }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
   return doc as T.SettingsDoc;
 }
 

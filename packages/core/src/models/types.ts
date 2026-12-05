@@ -8,100 +8,129 @@ interface Base {
   updatedAt: Date;
 }
 
-export interface BusinessEmail {
-  address: string;
-  source: 'website' | 'manual';
-  verifiedMx: boolean;
-}
-export interface BusinessDoc extends Base {
+export type Confidence = 'confirmed' | 'likely' | 'assumed';
+
+// ── Price data (imported from data/*.csv) ───────────────────────────────────
+/** One SaaS tool agencies pay for (a row of data/agencies_tools.csv). */
+export interface ToolDoc extends Base {
+  key: string; // slug of the name, e.g. "clickup"
   name: string;
-  normalizedName: string;
+  category: string;
+  /** Typical monthly price per seat in USD, when the CSV gives one. */
+  pricePerSeatUsd: number | null;
+  /** Flat monthly price in USD for tools not priced per seat. */
+  flatMonthlyUsd: number | null;
+  replaceable: boolean;
+  replacement: string;
+  detectionDnsTxt: string[];
+  detectionScriptHosts: string[];
+  priceCheckedAt: string;
+  /** Every column of the CSV row exactly as written, so nothing in the research is lost. */
+  raw: Record<string, string>;
+}
+
+/** One open-source project we can install (a row of data/opensource_replacements.csv). */
+export interface ReplacementDoc extends Base {
+  key: string;
+  name: string;
+  replaces: string;
+  licence: string;
+  /** False when the licence forbids our hosting model (Section 1, licence rules). */
+  allowedForClients: boolean;
+  raw: Record<string, string>;
+}
+
+// ── Research ────────────────────────────────────────────────────────────────
+export const AGENCY_STATUSES = ['new', 'researching', 'researched', 'qualified', 'skipped', 'failed'] as const;
+export type AgencyStatus = (typeof AGENCY_STATUSES)[number];
+
+export interface AgencyDoc extends Base {
+  name: string;
   domain: string;
   website: string;
-  phone: string;
   address: string;
-  city: string;
-  country: string;
-  niche: string;
-  googlePlaceId?: string;
-  emails: BusinessEmail[];
-  rating?: number;
-  reviewCount?: number;
-  latestScore?: number;
-  latestScanId?: Id;
-}
-
-export interface ScanQueryDoc extends Base {
-  niche: string;
-  template: string;
-  active: boolean;
-}
-
-export interface Recommended {
-  name: string;
-  domain?: string | null;
-  rank: number;
-}
-export interface ScanResult {
-  engine: string;
-  query: string;
-  answerText: string;
-  citations: string[];
-  recommended: Recommended[];
-  targetMentioned: boolean;
-  targetRank: number | null;
-  error?: string;
-  source: 'api' | 'cache' | 'manual';
-  costUsd: number;
-}
-export type ScanType = 'free' | 'outreach' | 'audit' | 'weekly' | 'manual';
-export type ScanStatus = 'queued' | 'running' | 'done' | 'failed';
-export interface ScanDoc extends Base {
-  businessId: Id;
-  type: ScanType;
-  queries: string[];
-  engines: string[];
-  results: ScanResult[];
-  score: number;
-  mentions: number;
-  total: number;
-  avgRank: number | null;
-  competitors: Array<{ name: string; domain?: string | null; mentions: number }>;
-  costUsd: number;
-  status: ScanStatus;
-  progress: { done: number; total: number; message: string };
-  error?: string;
-  unlocked: boolean;
-  ip?: string;
-}
-
-export interface AnswerCacheDoc {
-  engine: string;
-  queryKey: string;
-  answerText?: string;
-  citations: string[];
-  recommended: Recommended[];
-  createdAt: Date;
-}
-
-export interface CampaignDoc extends Base {
-  name: string;
-  niche: string;
   city: string;
   country: string;
   timezone: string;
-  active: boolean;
-  dailyLimit: number;
-  lastFoundAt?: Date;
-  lastScannedAt?: Date;
-  lastQueuedAt?: Date;
+  phone: string;
+  googlePlaceId?: string;
+  rating?: number;
+  reviewCount?: number;
+  source: 'places' | 'csv' | 'manual';
+  /** Size band typed in by hand from Clutch etc., e.g. "50 - 249". */
+  sizeBand: string;
+  headcountEstimate: number | null;
+  headcountSource: string;
+  headcountConfidence: 'high' | 'medium' | 'low' | '';
+  /** Sells web / app development: flagged, not skipped ("we'll do it ourselves"). */
+  sellsDevelopment: boolean;
+  holdingGroup: string;
+  status: AgencyStatus;
+  skipReason: string;
+  researchedAt?: Date | null;
+  researchError?: string | null;
+  notes: string;
 }
 
+export interface ContactDoc extends Base {
+  agencyId: Id;
+  firstName: string;
+  lastName: string;
+  role: string;
+  email: string;
+  /** Page of the agency's own website where the address was published. */
+  sourceUrl: string;
+  verifiedMx: boolean;
+  /** info@, hello@ … (a company address, not a named person). */
+  generic: boolean;
+}
+
+export interface Evidence {
+  type: 'dns_txt' | 'spf' | 'mx' | 'dkim' | 'subdomain' | 'script' | 'careers' | 'assumed';
+  detail: string;
+  url?: string;
+}
+export interface ToolDetectionDoc extends Base {
+  agencyId: Id;
+  toolKey: string;
+  toolName: string;
+  category: string;
+  confidence: Confidence;
+  evidence: Evidence[];
+}
+
+export interface CostLine {
+  toolKey: string;
+  toolName: string;
+  category: string;
+  seats: number;
+  pricePerSeatUsd: number;
+  monthlyUsd: number;
+  source: 'detected' | 'assumed';
+  confidence: Confidence;
+  replaceable: boolean;
+  replacement: string;
+}
+export interface CostEstimateDoc extends Base {
+  agencyId: Id;
+  headcount: number;
+  lines: CostLine[];
+  monthlyLowUsd: number;
+  monthlyBaseUsd: number;
+  monthlyHighUsd: number;
+  replaceableLowUsd: number;
+  replaceableBaseUsd: number;
+  replaceableHighUsd: number;
+  veloxFeeUsd: number;
+  savingMonthlyUsd: number;
+  savingYearlyUsd: number;
+}
+
+// ── Outreach ────────────────────────────────────────────────────────────────
 export const PROSPECT_STATUSES = [
-  'new',
-  'scanned',
-  'qualified',
-  'skipped',
+  'qualified', // research says worth emailing; no draft yet
+  'draft', // email written, waiting for Ahmed to approve or edit
+  'approved',
   'queued',
   'contacted',
   'followed_up',
@@ -111,24 +140,23 @@ export const PROSPECT_STATUSES = [
   'unsubscribed',
   'bounced',
   'converted',
+  'skipped',
 ] as const;
 export type ProspectStatus = (typeof PROSPECT_STATUSES)[number];
+
+/** One agency we intend to email, through one contact at a time. */
 export interface ProspectDoc extends Base {
-  businessId: Id;
-  campaignId: Id;
+  agencyId: Id;
+  contactId?: Id | null;
   email: string;
   status: ProspectStatus;
-  skipReason?: string;
-  score?: number;
-  mentions?: number;
-  total?: number;
-  exampleQuery?: string;
-  topCompetitors: string[];
-  scanId?: Id;
-  lastContactAt?: Date;
+  skipReason: string;
+  draft?: { subject: string; body: string; edited: boolean; approvedAt?: Date | null } | null;
+  lastContactAt?: Date | null;
   followUpCount: number;
   followUpNotBefore?: Date | null;
-  emailAccountId?: Id;
+  emailAccountId?: Id | null;
+  estimateSentAt?: Date | null;
 }
 
 export interface EmailAccountDoc extends Base {
@@ -189,102 +217,14 @@ export interface SuppressionDoc extends Base {
   reason: 'unsubscribe' | 'bounce' | 'manual' | 'client';
 }
 
-export interface LeadDoc extends Base {
-  businessId?: Id;
-  name?: string;
-  email: string;
-  message?: string;
-  scanId?: Id;
-  source: 'free_scan' | 'contact_form';
-  status: 'new' | 'contacted' | 'won' | 'lost';
-  reportSentAt?: Date;
-}
-
-export type ClientPlan = 'audit' | 'starter' | 'growth';
-export type ClientStatus = 'onboarding' | 'active' | 'paused' | 'cancelled';
-export interface ClientOnboarding {
-  businessName: string;
-  websiteUrl: string;
-  cmsType: string;
-  googleProfileAccess: boolean;
-  customerQuestions: string[];
-  knownCompetitors: string[];
-  approvalContact: string;
+/** Existing clients: never emailed. */
+export interface ClientDoc extends Base {
+  name: string;
+  domain: string;
   notes: string;
 }
-export interface ClientDoc extends Base {
-  businessId?: Id;
-  contactName: string;
-  email: string;
-  plan: ClientPlan;
-  status: ClientStatus;
-  locations: Array<{ city: string; address?: string }>;
-  services: string[];
-  targetQueries: string[];
-  creemCustomerId?: string;
-  creemSubscriptionId?: string;
-  startedAt: Date;
-  cancelledAt?: Date | null;
-  onboardingCompletedAt?: Date;
-  onboarding: ClientOnboarding;
-  adminNotes: string;
-  walkthroughVideoUrl: string;
-}
 
-export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'blocked';
-export interface TaskDoc extends Base {
-  clientId: Id;
-  templateKey: string;
-  title: string;
-  description: string;
-  howTo: string;
-  category: 'foundation' | 'website' | 'citations' | 'reviews' | 'content';
-  status: TaskStatus;
-  recurring: boolean;
-  dueDate?: Date;
-  completedAt?: Date | null;
-  proofUrl?: string | null;
-  notes?: string;
-  order: number;
-  /** Ready-made material for this task, written automatically (see delivery/kit.ts). */
-  kit: KitItem[];
-  kitGeneratedAt?: Date | null;
-  /** Set when the client pressed "I have done this" in the portal. */
-  clientDoneAt?: Date | null;
-}
-
-export interface KitItem {
-  label: string;
-  /** Where this goes, in one plain sentence. */
-  where: string;
-  content: string;
-  kind: 'text' | 'code';
-}
-
-export interface ReportDoc extends Base {
-  clientId?: Id;
-  scanId?: Id;
-  kind: 'monthly' | 'audit' | 'free_scan';
-  title?: string;
-  periodStart?: Date;
-  periodEnd?: Date;
-  scoreStart?: number | null;
-  scoreEnd?: number | null;
-  tasksCompleted: Id[];
-  pdfUrl?: string;
-  pdfData?: Buffer; // select: false — request it explicitly with .select('+pdfData')
-  sentAt?: Date;
-}
-
-export interface UserDoc extends Base {
-  email: string;
-  role: 'admin' | 'client';
-  clientId?: Id;
-  magicLinkTokenHash?: string;
-  magicLinkExpiresAt?: Date;
-  lastLoginAt?: Date;
-}
-
+// ── System ──────────────────────────────────────────────────────────────────
 export interface JobDoc extends Base {
   type: string;
   payload: Record<string, any>;
@@ -306,24 +246,16 @@ export interface DailyReportDoc extends Base {
   sentAt?: Date;
 }
 
-export interface SpendDoc extends Base {
-  date: string;
-  scanUsd: number;
-  writerUsd: number;
-  calls: number;
-}
-
 export interface SettingsDoc extends Base {
   key: string;
   autopilot: boolean;
   pauseAllSending: boolean;
-  maxDailyScanSpendUsd?: number | null;
-  qualifyMaxScore: number;
   sendWindowStartHour: number;
   sendWindowEndHour: number;
-  freeScanPerIpPerDay: number;
-  freeScanSitewidePerHour: number;
   placesMaxResults: number;
+  /** When the price data was last imported, and how many rows. */
+  dataImportedAt?: Date | null;
+  dataImportSummary?: string;
 }
 
 export interface RateLimitDoc {

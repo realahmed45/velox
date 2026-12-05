@@ -4,7 +4,6 @@ loadRootEnv();
 import os from 'node:os';
 import cron from 'node-cron';
 import { connectDb, disconnectDb } from '@velox/core/db';
-import { adminTimezone } from '@velox/core/env';
 import { claimNextJob, completeJob, enqueue, failJob, heartbeat, pruneOldJobs, unlockStaleJobs, type JobType } from '@velox/core/queue';
 import { handlers } from './handlers';
 
@@ -27,7 +26,7 @@ async function runOne(): Promise<boolean> {
       if (!handler) throw new Error(`No handler for job type "${job.type}"`);
       const result = await handler(job);
       await completeJob(job._id, result);
-      if (job.type !== 'outreach.send' && job.type !== 'inbox.poll') {
+      {
         console.log(`[job] ${job.type} done in ${Date.now() - started}ms`, result ? JSON.stringify(result).slice(0, 300) : '');
       }
     } catch (err) {
@@ -63,14 +62,8 @@ function schedule() {
   const every = (expr: string, type: JobType, timezone = 'UTC') =>
     cron.schedule(expr, () => void enqueue(type, {}, { unique: true, maxAttempts: 1 }).catch((e) => console.error(`[cron] ${type}:`, e.message)), { timezone });
 
-  every('* * * * *', 'outreach.send'); // every minute
-  every('7 * * * *', 'outreach.followups'); // hourly
-  every('*/5 * * * *', 'inbox.poll'); // every 5 minutes
-  every('0 6 * * 1', 'clients.weeklyScan'); // Mondays 06:00 UTC
-  every('0 7 * * *', 'clients.monthlyReport'); // daily 07:00 UTC
-  every('0 0 * * *', 'accounts.resetDaily', adminTimezone()); // midnight, admin timezone
-  every('0 19 * * *', 'report.daily', 'Asia/Karachi'); // 19:00 Asia/Karachi
-  every('15 */3 * * 1-5', 'autopilot.run'); // weekdays every 3h (no-op unless Autopilot is ON)
+  // Recurring jobs (sending, inbox polling, daily report) are added in Phase 4.
+  void every;
 
   cron.schedule('*/5 * * * *', () => void unlockStaleJobs().then((n) => n && console.log(`[worker] unlocked ${n} stale job(s)`)).catch(() => {}));
   cron.schedule('30 3 * * *', () => void pruneOldJobs().catch(() => {}));

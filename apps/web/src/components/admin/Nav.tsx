@@ -6,16 +6,9 @@ import { api } from '@/lib/fetcher';
 
 const ITEMS = [
   { href: '/admin', label: 'Today' },
-  { href: '/admin/inbox', label: 'Inbox' },
-  { href: '/admin/prospects', label: 'Prospects' },
-  { href: '/admin/campaigns', label: 'Campaigns' },
-  { href: '/admin/leads', label: 'Leads' },
-  { href: '/admin/clients', label: 'Clients' },
-  { href: '/admin/scans', label: 'Scans' },
+  { href: '/admin/data', label: 'Price data' },
   { href: '/admin/accounts', label: 'Email accounts' },
-  { href: '/admin/reports', label: 'Reports' },
   { href: '/admin/settings', label: 'Settings' },
-  { href: '/admin/setup', label: 'Setup check' },
 ];
 
 export function AdminNav({ email, unhandled }: { email: string; unhandled: number }) {
