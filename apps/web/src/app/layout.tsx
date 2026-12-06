@@ -10,7 +10,6 @@ export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
   title: { default: 'VELOX', template: '%s | VELOX' },
   description: 'VELOX replaces per-seat agency software with open-source software that we host and maintain.',
-  robots: { index: false, follow: false },
   openGraph: { type: 'website', siteName: 'VELOX', url: appUrl },
   twitter: { card: 'summary_large_image' },
   icons: { icon: '/favicon.ico', apple: '/apple-touch-icon.png' },
