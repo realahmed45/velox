@@ -1,12 +1,15 @@
 import { SEAT_RULES, TARGET, VELOX_PRICING } from '@velox/core/config';
 import { connectDb } from '@velox/core/db';
-import { Agency, Contact, CostEstimate, Job, Tool, ToolDetection } from '@velox/core/models';
+import { Agency, Contact, CostEstimate, InboundReply, Job, OutboundEmail, Prospect, Tool, ToolDetection } from '@velox/core/models';
+import { blockReason } from '@velox/core/outreach/sender';
+import { complianceFooter } from '@velox/core/outreach/writer';
 import { buildEstimate } from '@velox/core/research/estimate';
 import { marketByCode } from '@velox/core/research/markets';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { badgeClass, fmtDate, label, money } from '@/components/admin/format';
 import { Empty, PageHeader, Section, Stat, TableWrap } from '@/components/admin/parts';
+import { DraftEditor } from '@/components/admin/DraftEditor';
 import { ActionButton, ApiForm, AutoRefresh } from '@/components/admin/ui';
 import { adminOrRedirect } from '@/lib/auth';
 
@@ -28,7 +31,25 @@ export default async function AgencyPage({ params }: { params: Promise<{ id: str
     Contact.find({ agencyId: agency._id }).sort({ generic: 1 }).lean(),
     Job.findOne({ type: 'research.agency', 'payload.agencyId': id, status: { $in: ['pending', 'running'] } }).lean(),
   ]);
-  const busy = !!job || agency.status === 'researching';
+  const prospect = await Prospect.findOne({ agencyId: agency._id }).lean();
+  const [emails, replies, writing, pdfJob] = prospect
+    ? await Promise.all([
+        OutboundEmail.find({ prospectId: prospect._id }).sort({ createdAt: 1 }).lean(),
+        InboundReply.find({ prospectId: prospect._id }).sort({ receivedAt: 1 }).lean(),
+        Job.findOne({ type: 'writer.draft', 'payload.prospectId': String(prospect._id), status: { $in: ['pending', 'running'] } }).lean(),
+        Job.findOne({ type: 'estimate.pdf', 'payload.prospectId': String(prospect._id), status: { $in: ['pending', 'running'] } }).lean(),
+      ])
+    : [[], [], null, null];
+  const outreachApi = `/api/admin/outreach/${id}`;
+  const beforeSend = !!prospect && ['qualified', 'draft', 'approved'].includes(prospect.status);
+  const blocked = prospect && beforeSend ? await blockReason(prospect.email, prospect, 0) : null;
+  let footer = '';
+  try {
+    footer = prospect ? complianceFooter(String(prospect._id)) : '';
+  } catch (err) {
+    footer = (err as Error).message;
+  }
+  const busy = !!job || agency.status === 'researching' || !!writing || !!pdfJob;
   // Size unknown: show what the bill would be at both ends of the target range, so it is clear whether finding
   // the headcount is worth a minute. This is not saved and is never used to qualify the agency.
   const whatIf =
@@ -344,8 +365,115 @@ export default async function AgencyPage({ params }: { params: Promise<{ id: str
         </Section>
       </div>
 
-      <Section title="Email draft">
-        <Empty>The personalised email, follow-ups and the one-page estimate are built in Phase 3.</Empty>
+      <Section title="Email" right={prospect ? <span className={badgeClass(prospect.status)}>{label(prospect.status)}</span> : undefined}>
+        {!prospect ? (
+          <Empty>An email is written only for a qualified agency. This one is {label(agency.status)}.</Empty>
+        ) : (
+          <div className="space-y-6">
+            {prospect.status === 'skipped' && prospect.skipReason && <p className="text-sm text-bone-muted">{prospect.skipReason}</p>}
+            <div>
+              <p className="label">Send to</p>
+              {beforeSend ? (
+                <ApiForm
+                  url={outreachApi}
+                  method="PATCH"
+                  extra={{ action: 'email' }}
+                  submitLabel="Save address"
+                  fields={[
+                    {
+                      name: 'email',
+                      label: 'Company address published on their own website',
+                      type: 'select',
+                      defaultValue: prospect.email,
+                      options: [{ value: '', label: 'none' }, ...contacts.map((c) => ({ value: c.email, label: `${c.email}${c.generic ? ' (company inbox)' : c.firstName ? ` (${c.firstName})` : ''}` }))],
+                      help: contacts.length ? 'Addresses are never guessed. Only what the agency itself publishes is offered.' : 'No address was found on their website, so this agency cannot be emailed.',
+                    },
+                  ]}
+                />
+              ) : (
+                <p className="text-sm">{prospect.email || 'no address'}</p>
+              )}
+            </div>
+
+            {writing && <p className="border border-gold/40 p-3 text-sm text-gold">Writing the draft now. This page updates by itself.</p>}
+            {prospect.draftError && !writing && <p className="border border-bad p-3 text-sm text-bad">The last draft failed: {prospect.draftError}</p>}
+            {prospect.draft?.body ? (
+              <div>
+                <p className="mb-3 text-xs text-bone-dim">
+                  {prospect.draft.source === 'template' ? 'Written from the fixed template (no Gemini key).' : prospect.draft.source === 'gemini' ? 'Written by Gemini from the research on this page.' : ''}
+                  {prospect.draft.edited ? ' Edited by you.' : ''} {prospect.draft.approvedAt ? `Approved ${fmtDate(prospect.draft.approvedAt)}.` : ''}
+                </p>
+                <DraftEditor
+                  key={`${String(prospect.draft.writtenAt ?? '')}-${prospect.status}`}
+                  url={outreachApi}
+                  subject={prospect.draft.subject}
+                  body={prospect.draft.body}
+                  footer={footer}
+                  status={prospect.status}
+                  problems={prospect.draft.problems ?? []}
+                  canApprove={!blocked}
+                  blockNote={blocked ? `Cannot be approved yet: ${blocked}.` : ''}
+                />
+              </div>
+            ) : (
+              beforeSend && !writing && (
+                <div>
+                  <p className="mb-3 text-sm text-bone-muted">{estimate ? 'No draft yet.' : 'A draft needs a cost estimate first (enter a headcount above).'}</p>
+                  {estimate && <ActionButton url={outreachApi} method="PATCH" body={{ action: 'redraft' }} label="Write the draft" className="btn-gold btn-sm" />}
+                </div>
+              )
+            )}
+
+            {(emails.length > 0 || replies.length > 0) && (
+              <div>
+                <p className="label">History</p>
+                <div className="space-y-2">
+                  {emails.map((o) => (
+                    <details key={String(o._id)} className="border border-ink-600 bg-ink-900 p-3">
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
+                        <span className={badgeClass(o.status)}>{label(o.status)}</span>
+                        <span>{o.step === 0 ? 'First email' : `Follow-up ${o.step}`}</span>
+                        <span className="text-bone-muted">{o.subject}</span>
+                        <span className="ml-auto text-xs text-bone-dim">{o.sentAt ? `sent ${fmtDate(o.sentAt)}` : o.status === 'scheduled' ? `not before ${fmtDate(o.scheduledFor)}` : (o.error ?? '')}</span>
+                      </summary>
+                      <pre className="mt-3 whitespace-pre-wrap font-sans text-sm text-bone-muted">{o.bodyText}</pre>
+                    </details>
+                  ))}
+                  {replies.map((r) => (
+                    <div key={String(r._id)} className="flex flex-wrap items-center gap-2 border border-ink-600 bg-ink-900 p-3 text-sm">
+                      <span className={badgeClass(r.classification)}>{label(r.classification)}</span>
+                      <span className="text-bone-muted">{r.aiSummary}</span>
+                      <Link href={`/admin/inbox?reply=${r._id}`} className="ml-auto text-xs text-gold underline">
+                        open in Inbox ({fmtDate(r.receivedAt)})
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+                {emails.some((o) => o.status === 'scheduled') && (
+                  <div className="mt-3">
+                    <ActionButton url={outreachApi} method="PATCH" body={{ action: 'cancel' }} label="Cancel what is waiting to send" confirm="Cancel the emails that have not gone yet?" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="border-t border-ink-600 pt-4">
+              <p className="label">One-page estimate (PDF)</p>
+              <p className="mb-3 text-sm text-bone-muted">
+                Sent only when they ask for it, and only by you: read it first, then attach it from the reply box in the Inbox.
+                {prospect.estimatePdfAt ? ` Made ${fmtDate(prospect.estimatePdfAt)}.` : ''} {prospect.estimateSentAt ? ` Sent ${fmtDate(prospect.estimateSentAt)}.` : ''}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {estimate && <ActionButton url={outreachApi} method="PATCH" body={{ action: 'estimate' }} label={pdfJob ? 'Making it…' : prospect.estimatePdfAt ? 'Make it again' : 'Make the PDF'} />}
+                {prospect.estimatePdfAt && (
+                  <a href={`${outreachApi}/estimate`} target="_blank" rel="noreferrer" className="btn-outline btn-sm">
+                    Open the PDF
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </Section>
     </>
   );

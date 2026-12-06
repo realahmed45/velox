@@ -25,6 +25,7 @@
     "dev:db": "tsx scripts/dev-db.ts",
     "import-data": "tsx scripts/import-data.ts",
     "research": "tsx scripts/research.ts",
+    "drafts": "tsx scripts/drafts.ts",
     "peek": "tsx scripts/peek-site.ts",
     "reset-research": "tsx scripts/reset-research.ts"
   },

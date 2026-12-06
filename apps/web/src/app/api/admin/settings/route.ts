@@ -16,6 +16,7 @@ const schema = z
     researchPerDay: z.number().int().min(0).max(500),
     placesSearchesPerDay: z.number().int().min(0).max(50),
     skipInternalTools: z.boolean(),
+    autoApprove: z.boolean(),
   })
   .partial()
   .strict();

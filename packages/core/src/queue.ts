@@ -1,7 +1,19 @@
 import { Job, type JobDoc } from './models';
 
-// Job types grow with each build phase. Phase 1: the test job and the price-data import. Phase 2: research.
-export type JobType = 'test.echo' | 'data.import' | 'leads.find' | 'research.agency' | 'autopilot.tick';
+// Job types by phase. 1: test job, price-data import. 2: research. 3: email drafts, PDF estimate. 4: sending, inbox, report.
+export type JobType =
+  | 'test.echo'
+  | 'data.import'
+  | 'leads.find'
+  | 'research.agency'
+  | 'autopilot.tick'
+  | 'writer.draft'
+  | 'estimate.pdf'
+  | 'outreach.queue'
+  | 'outreach.send'
+  | 'outreach.followups'
+  | 'inbox.poll'
+  | 'report.daily';
 
 const STALE_LOCK_MS = 10 * 60 * 1000;
 
@@ -73,4 +85,6 @@ export async function releaseJobsOfDeadWorkers(hostname: string, currentWorkerId
 /** Keep the collection small: drop finished jobs older than 14 days. */
 export async function pruneOldJobs(): Promise<void> {
   await Job.deleteMany({ status: { $in: ['done', 'failed'] }, updatedAt: { $lt: new Date(Date.now() - 14 * 864e5) } });
+  // The timers that run every few minutes would otherwise leave thousands of rows a day.
+  await Job.deleteMany({ type: { $in: ['outreach.send', 'inbox.poll', 'autopilot.tick', 'outreach.followups'] }, status: 'done', updatedAt: { $lt: new Date(Date.now() - 864e5) } });
 }

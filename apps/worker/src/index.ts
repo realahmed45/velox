@@ -4,6 +4,7 @@ loadRootEnv();
 import os from 'node:os';
 import cron from 'node-cron';
 import { connectDb, disconnectDb } from '@velox/core/db';
+import { adminTimezone } from '@velox/core/env';
 import { claimNextJob, completeJob, enqueue, failJob, heartbeat, pruneOldJobs, releaseJobsOfDeadWorkers, unlockStaleJobs, type JobType } from '@velox/core/queue';
 import { closeBrowser } from '@velox/core/research/website';
 import { handlers } from './handlers';
@@ -28,7 +29,9 @@ async function runOne(): Promise<boolean> {
       const result = await handler(job);
       await completeJob(job._id, result);
       {
-        console.log(`[job] ${job.type} done in ${Date.now() - started}ms`, result ? JSON.stringify(result).slice(0, 300) : '');
+        // The every-minute send check is only worth a log line when it did something.
+        const quiet = job.type === 'outreach.send' && !(result as { sent?: number; cancelled?: number })?.sent && !(result as { cancelled?: number })?.cancelled;
+        if (!quiet) console.log(`[job] ${job.type} done in ${Date.now() - started}ms`, result ? JSON.stringify(result).slice(0, 300) : '');
       }
     } catch (err) {
       console.error(`[job] ${job.type} failed (attempt ${job.attempts}):`, err instanceof Error ? err.message : err);
@@ -63,11 +66,16 @@ function schedule() {
   const every = (expr: string, type: JobType, timezone = 'UTC') =>
     cron.schedule(expr, () => void enqueue(type, {}, { unique: true, maxAttempts: 1 }).catch((e) => console.error(`[cron] ${type}:`, e.message)), { timezone });
 
-  // Autopilot keeps research moving. Sending, inbox polling and the daily report are added in Phase 4.
+  // Autopilot (only acts when switched on): find, research, draft, queue.
   every('*/10 * * * *', 'autopilot.tick');
+  // These always run. Sending obeys the pause-all switch and every rule in outreach/sender.ts.
+  every('* * * * *', 'outreach.send');
+  every('7 * * * *', 'outreach.followups');
+  every('*/5 * * * *', 'inbox.poll');
+  every('0 19 * * *', 'report.daily', adminTimezone());
 
   cron.schedule('*/5 * * * *', () => void unlockStaleJobs().then((n) => n && console.log(`[worker] unlocked ${n} stale job(s)`)).catch(() => {}));
-  cron.schedule('30 3 * * *', () => void pruneOldJobs().catch(() => {}));
+  cron.schedule('30 * * * *', () => void pruneOldJobs().catch(() => {}));
 }
 
 async function main() {

@@ -1,5 +1,5 @@
 import { connectDb } from '@velox/core/db';
-import { Agency, AGENCY_STATUSES, CostEstimate, ToolDetection } from '@velox/core/models';
+import { Agency, AGENCY_STATUSES, CostEstimate, Prospect, PROSPECT_STATUSES, ToolDetection } from '@velox/core/models';
 import { MARKETS } from '@velox/core/research/markets';
 import Link from 'next/link';
 import { badgeClass, label, money } from '@/components/admin/format';
@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Prospects' };
 
 const PAGE_SIZE = 50;
-type Search = { status?: string; country?: string; minSaving?: string; q?: string; page?: string };
+type Search = { status?: string; email?: string; country?: string; minSaving?: string; q?: string; page?: string };
+// The email stages worth filtering by (qualified = no draft yet).
+const EMAIL_STAGES = PROSPECT_STATUSES.filter((s) => s !== 'skipped' && s !== 'converted');
 
 export default async function ProspectsPage({ searchParams }: { searchParams: Promise<Search> }) {
   await adminOrRedirect();
@@ -23,10 +25,11 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
   if (sp.status && (AGENCY_STATUSES as readonly string[]).includes(sp.status)) filter.status = sp.status;
   if (sp.country) filter.country = sp.country.toUpperCase().slice(0, 2);
   if (sp.q) filter.$or = [{ name: { $regex: sp.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } }, { domain: { $regex: sp.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } }];
-  if (minSaving) {
-    const ids = await CostEstimate.find({ savingMonthlyUsd: { $gte: minSaving } }).distinct('agencyId');
-    filter._id = { $in: ids };
-  }
+  const emailStage = (EMAIL_STAGES as readonly string[]).includes(sp.email ?? '') ? sp.email! : '';
+  const idSets: string[][] = [];
+  if (minSaving) idSets.push((await CostEstimate.find({ savingMonthlyUsd: { $gte: minSaving } }).distinct('agencyId')).map(String));
+  if (emailStage) idSets.push((await Prospect.find({ status: emailStage }).distinct('agencyId')).map(String));
+  if (idSets.length) filter._id = { $in: idSets.reduce((a, b) => a.filter((x) => b.includes(x))) };
 
   const [agencies, counts] = await Promise.all([
     Agency.find(filter)
@@ -39,7 +42,13 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
   const hasMore = agencies.length > PAGE_SIZE;
   const rows = agencies.slice(0, PAGE_SIZE);
   const ids = rows.map((a) => a._id);
-  const [estimates, detections] = await Promise.all([CostEstimate.find({ agencyId: { $in: ids } }).lean(), ToolDetection.find({ agencyId: { $in: ids } }).select('agencyId toolName confidence').lean()]);
+  const [estimates, detections, prospects, stageCounts] = await Promise.all([
+    CostEstimate.find({ agencyId: { $in: ids } }).lean(),
+    ToolDetection.find({ agencyId: { $in: ids } }).select('agencyId toolName confidence').lean(),
+    Prospect.find({ agencyId: { $in: ids } }).select('agencyId status email').lean(),
+    Prospect.aggregate<{ _id: string; n: number }>([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
+  ]);
+  const prospectOf = new Map(prospects.map((p) => [String(p.agencyId), p]));
   const estimateOf = new Map(estimates.map((e) => [String(e.agencyId), e]));
   const toolsOf = (id: unknown) => detections.filter((d) => String(d.agencyId) === String(id));
   const total = counts.reduce((a, c) => a + c.n, 0);
@@ -49,7 +58,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
       <PageHeader title="Prospects" sub="Every agency in the system, with what the research found. Figures are estimates from public information." />
 
       <Section title="Filter">
-        <form className="grid gap-4 sm:grid-cols-5" method="get">
+        <form className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6" method="get">
           <div>
             <label className="label" htmlFor="f-status">
               Status
@@ -59,6 +68,19 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
               {AGENCY_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {label(s)} ({counts.find((c) => c._id === s)?.n ?? 0})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="f-email">
+              Email stage
+            </label>
+            <select id="f-email" name="email" className="select" defaultValue={emailStage}>
+              <option value="">Any</option>
+              {EMAIL_STAGES.map((s) => (
+                <option key={s} value={s}>
+                  {s === 'qualified' ? 'no draft yet' : s === 'draft' ? 'draft to read' : label(s)} ({stageCounts.find((c) => c._id === s)?.n ?? 0})
                 </option>
               ))}
             </select>
@@ -114,6 +136,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
                   <th>Replaceable bill</th>
                   <th>Saving</th>
                   <th>Status</th>
+                  <th>Email</th>
                 </tr>
               </thead>
               <tbody>
@@ -147,6 +170,13 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
                         <span className={badgeClass(a.status)}>{label(a.status)}</span>
                         {(a.skipReason || a.researchError) && <p className="mt-1 text-xs text-bone-dim">{(a.skipReason || a.researchError || '').slice(0, 110)}</p>}
                       </td>
+                      <td className="whitespace-nowrap">
+                        {prospectOf.get(String(a._id)) && prospectOf.get(String(a._id))!.status !== 'skipped' ? (
+                          <span className={badgeClass(prospectOf.get(String(a._id))!.status)}>{prospectOf.get(String(a._id))!.status === 'qualified' ? 'no draft yet' : label(prospectOf.get(String(a._id))!.status)}</span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -154,7 +184,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
             </table>
           </TableWrap>
         )}
-        <Pager base="/admin/prospects" params={{ status: sp.status, country: sp.country, minSaving: sp.minSaving, q: sp.q }} page={page} hasMore={hasMore} />
+        <Pager base="/admin/prospects" params={{ status: sp.status, email: emailStage, country: sp.country, minSaving: sp.minSaving, q: sp.q }} page={page} hasMore={hasMore} />
       </Section>
     </>
   );

@@ -8,9 +8,9 @@ const appUrl = process.env.APP_URL ?? 'https://velox.click';
 
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
-  title: { default: 'VELOX — Get your business recommended by AI', template: '%s | VELOX' },
-  description:
-    'Customers now ask ChatGPT, Gemini and Perplexity who to choose. VELOX makes sure the answer is you. Run a free AI visibility scan in 30 seconds.',
+  title: { default: 'VELOX', template: '%s | VELOX' },
+  description: 'VELOX replaces per-seat agency software with open-source software that we host and maintain.',
+  robots: { index: false, follow: false },
   openGraph: { type: 'website', siteName: 'VELOX', url: appUrl },
   twitter: { card: 'summary_large_image' },
   icons: { icon: '/favicon.ico', apple: '/apple-touch-icon.png' },

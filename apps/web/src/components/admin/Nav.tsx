@@ -8,8 +8,11 @@ const ITEMS = [
   { href: '/admin', label: 'Today' },
   { href: '/admin/campaigns', label: 'Campaigns' },
   { href: '/admin/prospects', label: 'Prospects' },
+  { href: '/admin/inbox', label: 'Inbox' },
+  { href: '/admin/report', label: 'Daily report' },
   { href: '/admin/data', label: 'Price data' },
   { href: '/admin/accounts', label: 'Email accounts' },
+  { href: '/admin/blocklist', label: 'Do not contact' },
   { href: '/admin/settings', label: 'Settings' },
 ];
 

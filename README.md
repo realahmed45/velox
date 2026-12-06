@@ -8,9 +8,9 @@ The full plan is in [BRIEFING.md](BRIEFING.md).
 ```
 apps/web        Next.js dashboard (/admin) and API routes
 apps/worker     Background jobs (MongoDB-backed queue)
-packages/core   Shared: models, business rules, price-data import, research engine, Gmail accounts, queue
+packages/core   Shared: models, business rules, price-data import, research engine, email writer, sending, inbox, queue
 data            The two research CSV files (see data/README.md)
-legacy          The earlier "AI visibility" build, parked. Not compiled. Parts are reused phase by phase.
+legacy          The earlier "AI visibility" build, parked. Not compiled, no longer needed.
 ```
 
 ## Build status
@@ -19,9 +19,9 @@ legacy          The earlier "AI visibility" build, parked. Not compiled. Parts a
 |---|---|---|
 | 1 | Foundation: models, job queue, dashboard login, price-data import | built |
 | 2 | Research engine: find agencies, headcount, tool detection, cost estimate, qualify | built |
-| 3 | Email writer: drafts, follow-ups, one-page PDF estimate, approve / edit | next |
-| 4 | Sending + inbox: 6 Gmail accounts, rules, replies, unsubscribe, daily report | later |
-| 5 | Go live | later |
+| 3 | Email writer: drafts, follow-ups, one-page PDF estimate, approve / edit | built |
+| 4 | Sending + inbox: 6 Gmail accounts, rules, replies, unsubscribe, daily report | built, tested on a test database only (no real Gmail account yet) |
+| 5 | Go live | needs keys, accounts and hosting: see "Go live" below |
 
 ## Run it locally
 
@@ -67,11 +67,63 @@ npm run peek -- example.co.uk     # show what the engine sees on one website, sa
 npm run reset-research            # put every agency back to "new"
 ```
 
+## How emails work (Phases 3 and 4)
+
+1. **Draft.** For every qualified agency Gemini writes a first email from the stored research only: the agency's
+   name, tools that were actually found (never the assumed ones), a team-size band and the estimate as a range.
+   The code then checks the draft: a product that was not found, a dollar figure that is not in the estimate, a
+   link, hype, certainty wording or a wrong length sends it back for a rewrite, and a draft that still fails is
+   shown with the problem and is never approved automatically.
+2. **Approve.** You read, edit and approve each draft on the agency page (Prospects → an agency → Email).
+   "Approve drafts automatically" in Settings skips this step for drafts that pass every check. It is off by default.
+3. **Send.** Approved emails are queued and leave Monday to Friday, 9:00 to 17:00 in the agency's own time zone,
+   from the Gmail accounts in rotation: 5 a day per account in week 1, 10 in week 2, 18 after that, 8 to 15
+   minutes apart. Never to a suppressed address, a client, a personal mailbox, an address contacted in the last
+   90 days or a second address at the same agency within 30 days. An account pauses itself on a login or limit
+   error, on 3 bounces in a day, or on a bounce rate over 5% in a week. "Pause all sending" stops everything.
+4. **Follow up.** After 4 business days of silence, and once more 6 business days later, a short follow-up goes
+   out in the same thread from the same account. Any reply stops them.
+5. **Replies.** Every 5 minutes the worker reads the inboxes, matches replies to their thread, and sorts them
+   (interested, question, not interested, out of office, unsubscribe). "No" and unsubscribe are permanent and
+   cover the whole agency. Interested replies and questions are highlighted in the **Inbox** and emailed to you.
+   You answer yourself from the Inbox reply box (same thread, same account). Nothing is answered by AI.
+6. **The one-page estimate.** When someone asks for it, the PDF is made for you to read (agency page → Make the
+   PDF; it is made automatically when a reply is sorted as interested). You attach it from the reply box.
+7. **Daily report.** The Daily report page shows today's numbers; the same report is emailed at 19:00 Asia/Karachi.
+
+Every email ends with the footer (postal address, "reply no", unsubscribe link). The public pages are
+`/unsubscribe/{token}` and `/privacy`. The privacy text is plain-language and has not been checked by a lawyer.
+
+With `SCAN_MOCK=1` in the environment the system is in test mode: emails are recorded as sent but nothing leaves,
+and inboxes are not read.
+
+```bash
+npm run drafts -- --limit 10            # write drafts from the command line and print them with the check results
+npm run drafts -- --qualify 10          # first qualify by hand up to 10 researched agencies, to try the writer
+```
+
+## Go live (Phase 5): what you need to do
+
+1. **Database.** Create a MongoDB Atlas cluster and put its connection string in `MONGODB_URI`.
+2. **Hosting.** Deploy `render.yaml` (one web service, one worker) from this branch and add the variables of
+   `.env.example` to the `velox-env` group. Set `APP_URL` to the public address: unsubscribe links are built from it.
+   The worker needs headless Chromium; the build command installs it, but this has not been tried on Render yet.
+3. **Keys.** `GEMINI_API_KEY` + `GEMINI_WRITER_MODEL`, `GOOGLE_PLACES_API_KEY` (without it agencies only come
+   from CSV lists), `RESEND_API_KEY` + a verified sender in `RESEND_FROM` (alerts and the daily report),
+   `BUSINESS_POSTAL_ADDRESS` (a real postal address; it is in every email).
+4. **Do not set `SCAN_MOCK`** in production.
+5. **Gmail accounts.** On each of the six accounts switch on 2-Step Verification, create an App Password, and add
+   the account on the Email accounts page (the connection is tested when you save). Start with one account and
+   send to your own test addresses first.
+6. **Price data.** Press Import price data once.
+7. **Start.** Create a UK campaign, switch autopilot on, approve the first drafts by hand, and read the Daily
+   report for two weeks before raising volume.
+
 Checks:
 
 ```bash
-npm test          # unit tests: CSV and price reader, detection, estimate, headcount, robots.txt, send rules
-npm run smoke     # the pipeline from import to decision on a throwaway database (no network)
+npm test          # unit tests: price reader, detection, estimate, headcount, robots.txt, email checks
+npm run smoke     # everything from import to send, follow-up, reply, bounce and unsubscribe, on a throwaway database (no network, no real email)
 npm run typecheck
 ```
 

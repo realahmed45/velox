@@ -13,6 +13,7 @@ export default async function SettingsPage() {
   await connectDb();
   const settings = await getSettings();
   const has = (name: string) => !!(process.env[name] ?? '').trim();
+  const isMock = (process.env.SCAN_MOCK ?? '').trim() === '1';
   // Yes / no only. Values of secrets are never rendered.
   const integrations: Array<[string, boolean]> = [
     ['MongoDB (MONGODB_URI)', has('MONGODB_URI')],
@@ -21,6 +22,7 @@ export default async function SettingsPage() {
     ['Google Places API (finding agencies)', has('GOOGLE_PLACES_API_KEY')],
     ['Resend (alerts and the daily report to you)', has('RESEND_API_KEY')],
     ['Business postal address (required in every outreach email)', has('BUSINESS_POSTAL_ADDRESS')],
+    ['Public address of this dashboard (APP_URL, used in unsubscribe links)', has('APP_URL') && !/localhost|127\.0\.0\.1/.test(process.env.APP_URL ?? '')],
   ];
   const rules: Array<[string, string]> = [
     ['Target agency size', `${TARGET.idealMinStaff}–${TARGET.idealMaxStaff} staff (auto-skip under ${TARGET.skipBelowStaff} or over ${TARGET.skipAboveStaff})`],
@@ -61,7 +63,7 @@ export default async function SettingsPage() {
               { name: 'placesSearchesPerDay', label: 'City searches per day (autopilot)', type: 'number', step: '1', required: true, defaultValue: settings.placesSearchesPerDay ?? RESEARCH.placesSearchesPerDay, help: 'Each search is a paid Google Places request.' },
             ]}
           />
-          <p className="mt-3 text-xs text-bone-dim">Emails only go out Monday to Friday inside this window. Sending itself is built in Phase 4.</p>
+          <p className="mt-3 text-xs text-bone-dim">Emails only go out Monday to Friday inside this window, judged in each agency&rsquo;s own time zone.</p>
         </Section>
       </div>
 
@@ -75,6 +77,20 @@ export default async function SettingsPage() {
             hint="On (the briefing's rule): an agency whose website talks about building its own tools or technology is skipped, because it is likely to say “we will do it ourselves”. Off: such agencies stay in, with the quote shown as a warning. Switching re-decides every researched agency at once."
           />
         </div>
+      </Section>
+
+      <Section title="Sending">
+        <div className="grid max-w-3xl gap-4 md:grid-cols-2">
+          <Toggle url="/api/admin/settings" name="pauseAllSending" value={!!settings.pauseAllSending} danger label="Pause all sending" hint="The stop switch. While on, no email leaves from any account. Replies are still collected." />
+          <Toggle
+            url="/api/admin/settings"
+            name="autoApprove"
+            value={!!settings.autoApprove}
+            label="Approve drafts automatically"
+            hint="Off: every first email waits for you to read and approve it. On: a draft that passes every automatic check (only tools that were found, only figures from the estimate, no links) is approved without you reading it. Drafts with a problem always wait for you."
+          />
+        </div>
+        {isMock && <p className="mt-4 text-sm text-warn">Test mode is on (SCAN_MOCK=1): emails are recorded as sent but nothing really leaves, and inboxes are not read. Remove SCAN_MOCK to go live.</p>}
       </Section>
 
       <Section title="Rules built into the code">

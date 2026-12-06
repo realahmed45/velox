@@ -1,5 +1,6 @@
 // The qualify-or-skip decision for one agency, from what is already stored. No network: safe to call from the dashboard.
 import { Agency, Client, Contact, CostEstimate, getSettings, Prospect, Suppression, Tool, ToolDetection, type AgencyDoc } from '../models/index';
+import { addressScore, isPersonalAddress } from '../outreach/suppress';
 import { buildEstimate, moneySkipReason } from './estimate';
 import { parseSizeBand, sizeSkipReason } from './size';
 
@@ -49,9 +50,14 @@ export async function decide(agencyId: unknown): Promise<{ status: string; skipR
   // The prospect record is what Phase 3 writes an email for. Never touch one that is already in outreach.
   const prospect = await Prospect.findOne({ agencyId: agency._id }).lean();
   const untouched = !prospect || prospect.status === 'qualified' || prospect.status === 'skipped';
-  if (untouched) {
+  // A draft that has not been queued is withdrawn when the agency stops qualifying (skipped by hand, now a client…).
+  if (prospect && (prospect.status === 'draft' || prospect.status === 'approved') && status !== 'qualified') {
+    await Prospect.updateOne({ _id: prospect._id }, { $set: { status: 'skipped', skipReason } });
+  } else if (untouched) {
     if (status === 'qualified') {
-      const contact = await Contact.findOne({ agencyId: agency._id, verifiedMx: true }).sort({ generic: 1, createdAt: 1 }).lean();
+      // The general or new-business inbox first, then a named person. Never HR, press, accounts or support.
+      const contacts = await Contact.find({ agencyId: agency._id, verifiedMx: true }).sort({ createdAt: 1 }).lean();
+      const contact = contacts.filter((c) => addressScore(c.email) > 0 && !isPersonalAddress(c.email)).sort((a, b) => addressScore(b.email) - addressScore(a.email))[0];
       await Prospect.updateOne({ agencyId: agency._id }, { $set: { status: 'qualified', skipReason: '', contactId: contact?._id ?? null, email: contact?.email ?? '' } }, { upsert: true });
     } else if (prospect) {
       await Prospect.updateOne({ _id: prospect._id }, { $set: { status: 'skipped', skipReason } });

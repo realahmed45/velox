@@ -1,9 +1,10 @@
-// Autopilot: keeps the research pipeline moving without anyone pressing a button.
+// Autopilot: keeps the whole pipeline moving without anyone pressing a button
+// (find, research, draft, queue). Sending, follow-ups and the inbox run on their own timers in the worker.
 // Every few minutes it (1) queues research for agencies that are waiting, up to the daily limit, and
 // (2) when the waiting list is nearly empty, runs the next city search of an active campaign.
 import { RESEARCH } from '../config/index';
 import { adminTimezone } from '../env';
-import { Agency, Campaign, getSettings, Job } from '../models/index';
+import { Agency, Campaign, getSettings, Job, Prospect } from '../models/index';
 import { zonedParts } from '../outreach/time';
 import { enqueue } from '../queue';
 import { nextSearch, placesAvailable } from './leads';
@@ -28,6 +29,17 @@ export async function queueResearch(max: number, filter: Record<string, unknown>
   const busyIds = busy.map((j) => String(j.payload?.agencyId));
   const waiting = await Agency.find({ status: 'new', domain: { $gt: '' }, _id: { $nin: busyIds }, ...filter }).sort({ createdAt: 1 }).limit(max).select('_id').lean();
   for (const a of waiting) await enqueue('research.agency', { agencyId: String(a._id) }, { unique: true, maxAttempts: 2 });
+  return waiting.length;
+}
+
+/** Queues an email draft for qualified prospects that have none yet. Returns how many were queued. */
+export async function queueDrafts(max: number): Promise<number> {
+  if (max <= 0) return 0;
+  const busy = await Job.find({ type: 'writer.draft', status: { $in: ['pending', 'running'] } }).select('payload').lean();
+  const busyIds = busy.map((j) => String(j.payload?.prospectId));
+  // A draft that failed is retried by hand (the agency page shows why), not in a loop.
+  const waiting = await Prospect.find({ status: 'qualified', draftError: { $in: ['', null] }, _id: { $nin: busyIds } }).sort({ createdAt: 1 }).limit(max).select('_id').lean();
+  for (const p of waiting) await enqueue('writer.draft', { prospectId: String(p._id) }, { unique: true, maxAttempts: 2 });
   return waiting.length;
 }
 
@@ -67,5 +79,9 @@ export async function autopilotTick(now = new Date()): Promise<Record<string, un
       if (!search) searchNote = 'no active campaign with cities left to search';
     }
   }
-  return { autopilot: 'on', researchQueued: queued, researchLeftToday: budget.left - queued, waiting, search: search ? `${search.query} in ${search.city}` : searchNote || 'not needed yet' };
+  // Email side: write drafts for newly qualified agencies, and put approved drafts in the send queue.
+  const drafts = await queueDrafts(10);
+  const approved = await Prospect.countDocuments({ status: 'approved' });
+  if (approved) await enqueue('outreach.queue', {}, { unique: true, maxAttempts: 1 });
+  return { autopilot: 'on', draftsQueued: drafts, approvedQueued: approved, researchQueued: queued, researchLeftToday: budget.left - queued, waiting, search: search ? `${search.query} in ${search.city}` : searchNote || 'not needed yet' };
 }

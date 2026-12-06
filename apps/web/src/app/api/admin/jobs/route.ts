@@ -4,14 +4,14 @@ import { z } from 'zod';
 import { body, route } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 
-const schema = z.object({ type: z.enum(['test.echo', 'data.import', 'autopilot.tick']) });
+const schema = z.object({ type: z.enum(['test.echo', 'data.import', 'autopilot.tick', 'report.daily', 'outreach.followups', 'inbox.poll']) });
 
 /** Recent jobs for the live panel on the Today page. */
 export const GET = route(async () => {
   await requireAdmin();
   const [jobs, lastTick, researchWaiting, researchRunning] = await Promise.all([
     // Running jobs first, then the most recent.
-    Job.find({ type: { $ne: 'autopilot.tick' } }).sort({ createdAt: -1 }).limit(15).lean(),
+    Job.find({ type: { $nin: ['autopilot.tick', 'outreach.send', 'inbox.poll', 'outreach.followups'] } }).sort({ createdAt: -1 }).limit(15).lean(),
     Job.findOne({ lockedBy: { $ne: null } }).sort({ updatedAt: -1 }).select('updatedAt').lean(),
     Job.countDocuments({ type: 'research.agency', status: 'pending' }),
     Job.find({ type: 'research.agency', status: 'running' }).select('progress').lean(),

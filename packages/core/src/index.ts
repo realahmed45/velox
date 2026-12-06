@@ -14,3 +14,5 @@ export * from './outreach/accounts';
 export * from './research/markets';
 export * from './research/estimate';
 export * from './research/detect';
+export * from './outreach/suppress';
+export * from './outreach/facts';

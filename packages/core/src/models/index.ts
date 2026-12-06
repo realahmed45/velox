@@ -189,12 +189,14 @@ const ProspectSchema = new Schema<any>(
     email: { type: String, default: '', lowercase: true, trim: true, index: true },
     status: { type: String, enum: PROSPECT_STATUSES, default: 'qualified', index: true },
     skipReason: { type: String, default: '' },
-    draft: { type: { _id: false, subject: String, body: String, edited: { type: Boolean, default: false }, approvedAt: Date }, default: null },
+    draft: { type: { _id: false, subject: String, body: String, edited: { type: Boolean, default: false }, approvedAt: Date, writtenAt: Date, source: String, problems: [String] }, default: null },
+    draftError: { type: String, default: '' },
     lastContactAt: Date,
     followUpCount: { type: Number, default: 0 },
     followUpNotBefore: Date,
     emailAccountId: { type: ObjectId, ref: 'EmailAccount' },
     estimateSentAt: Date,
+    estimatePdfAt: Date,
   },
   ts,
 );
@@ -264,7 +266,7 @@ const InboundReplySchema = new Schema<any>(
     classification: { type: String, enum: REPLY_CLASSES, default: 'other', index: true },
     aiSummary: String,
     handled: { type: Boolean, default: false },
-    responses: [{ _id: false, bodyText: String, sentAt: Date, messageId: String }],
+    responses: [{ _id: false, bodyText: String, sentAt: Date, messageId: String, withEstimate: Boolean }],
   },
   ts,
 );
@@ -281,6 +283,17 @@ const SuppressionSchema = new Schema<any>(
   ts,
 );
 export const Suppression = def<T.SuppressionDoc>('Suppression', SuppressionSchema);
+
+// ── EstimatePdf (the one-page estimate, made on request and reviewed before it is sent) ──
+const EstimatePdfSchema = new Schema<any>(
+  {
+    prospectId: { type: ObjectId, ref: 'Prospect', required: true, unique: true },
+    fileName: { type: String, default: 'velox-estimate.pdf' },
+    pdfData: { type: Buffer, required: true },
+  },
+  ts,
+);
+export const EstimatePdf = def<T.EstimatePdfDoc>('EstimatePdf', EstimatePdfSchema);
 
 // ── Client (existing clients are never emailed) ─────────────────────────────
 const ClientSchema = new Schema<any>(
@@ -337,6 +350,7 @@ const SettingsSchema = new Schema<any>(
     researchPerDay: { type: Number, default: 40 },
     placesSearchesPerDay: { type: Number, default: 4 },
     skipInternalTools: { type: Boolean, default: true },
+    autoApprove: { type: Boolean, default: false },
     dataImportedAt: Date,
     dataImportSummary: { type: String, default: '' },
   },

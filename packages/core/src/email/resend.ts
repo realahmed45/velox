@@ -50,7 +50,7 @@ export function layout(title: string, body: string): string {
 <span style="font-size:22px;font-weight:800;letter-spacing:4px;color:#c5a358">VELOX</span></td></tr>
 <tr><td style="padding:32px"><h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#16161a">${esc(title)}</h1>
 <div style="font-size:15px;line-height:1.65;color:#333">${body}</div></td></tr>
-<tr><td style="padding:18px 32px;background:#f4f2ec;font-size:12px;color:#777">VELOX · AI visibility for local businesses · <a href="${appUrl()}" style="color:#8a6d2f">${appUrl().replace(/^https?:\/\//, '')}</a></td></tr>
+<tr><td style="padding:18px 32px;background:#f4f2ec;font-size:12px;color:#777">VELOX · outreach system · <a href="${appUrl()}" style="color:#8a6d2f">${appUrl().replace(/^https?:\/\//, '')}</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 

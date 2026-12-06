@@ -230,12 +230,14 @@ export interface ProspectDoc extends Base {
   email: string;
   status: ProspectStatus;
   skipReason: string;
-  draft?: { subject: string; body: string; edited: boolean; approvedAt?: Date | null } | null;
+  draft?: { subject: string; body: string; edited: boolean; approvedAt?: Date | null; writtenAt?: Date | null; /** 'gemini' or 'template' (no Gemini key) */ source?: string; /** Checks the draft failed; never approved automatically while any remain. */ problems?: string[] } | null;
+  draftError: string;
   lastContactAt?: Date | null;
   followUpCount: number;
   followUpNotBefore?: Date | null;
   emailAccountId?: Id | null;
   estimateSentAt?: Date | null;
+  estimatePdfAt?: Date | null;
 }
 
 export interface EmailAccountDoc extends Base {
@@ -287,13 +289,19 @@ export interface InboundReplyDoc extends Base {
   classification: ReplyClass;
   aiSummary?: string;
   handled: boolean;
-  responses: Array<{ bodyText: string; sentAt: Date; messageId?: string }>;
+  responses: Array<{ bodyText: string; sentAt: Date; messageId?: string; withEstimate?: boolean }>;
 }
 
 export interface SuppressionDoc extends Base {
   email: string;
   domain?: string;
   reason: 'unsubscribe' | 'bounce' | 'manual' | 'client';
+}
+
+export interface EstimatePdfDoc extends Base {
+  prospectId: Id;
+  fileName: string;
+  pdfData: Buffer;
 }
 
 /** Existing clients: never emailed. */
@@ -337,6 +345,8 @@ export interface SettingsDoc extends Base {
   placesSearchesPerDay: number;
   /** Briefing rule: skip agencies that show signs of their own tools or IT team. Can be switched off. */
   skipInternalTools: boolean;
+  /** When on, drafts that pass every check are approved and queued without Ahmed reading them first. */
+  autoApprove: boolean;
   /** When the price data was last imported, and how many rows. */
   dataImportedAt?: Date | null;
   dataImportSummary?: string;
