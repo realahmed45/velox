@@ -1,6 +1,7 @@
 import { loadRootEnv } from '@velox/core/loadEnv';
 loadRootEnv();
 
+import http from 'node:http';
 import os from 'node:os';
 import cron from 'node-cron';
 import { connectDb, disconnectDb } from '@velox/core/db';
@@ -78,7 +79,23 @@ function schedule() {
   cron.schedule('30 * * * *', () => void pruneOldJobs().catch(() => {}));
 }
 
+/**
+ * When the host gives us a PORT (Render runs this as a web service), answer on it so the host sees the
+ * process as alive. It serves nothing else.
+ */
+function startHealthServer() {
+  const port = Number(process.env.PORT);
+  if (!port) return;
+  http
+    .createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, service: 'velox-worker', runningJobs: running }));
+    })
+    .listen(port, '0.0.0.0', () => console.log(`[worker] health check on port ${port}`));
+}
+
 async function main() {
+  startHealthServer();
   await connectDb();
   console.log(`[worker] ${WORKER_ID} connected. Polling every ${POLL_MS / 1000}s, up to ${MAX_CONCURRENT} jobs at once.`);
   await unlockStaleJobs();
