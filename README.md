@@ -105,9 +105,11 @@ npm run drafts -- --qualify 10          # first qualify by hand up to 10 researc
 ## Go live (Phase 5): what you need to do
 
 1. **Database.** Create a MongoDB Atlas cluster and put its connection string in `MONGODB_URI`.
-2. **Hosting.** Deploy `render.yaml` (one web service, one worker) from this branch and add the variables of
-   `.env.example` to the `velox-env` group. Set `APP_URL` to the public address: unsubscribe links are built from it.
-   The worker needs headless Chromium; the build command installs it, but this has not been tried on Render yet.
+2. **Hosting.** One Render web service runs everything (public site, dashboard and worker). Build command
+   `npm ci --include=dev && npm run build:all`, start command `npm run start:all`, health check path `/api/health`.
+   Add the variables of `.env.example` to that one service and point the velox.click domain at it. Set `APP_URL` to
+   the public address: unsubscribe links are built from it. The worker runs headless Chromium, so the smallest plan
+   may not have enough memory; this has not been tried on Render yet.
 3. **Keys.** `GEMINI_API_KEY` + `GEMINI_WRITER_MODEL`, `GOOGLE_PLACES_API_KEY` (without it agencies only come
    from CSV lists), `RESEND_API_KEY` + a verified sender in `RESEND_FROM` (alerts and the daily report),
    `BUSINESS_POSTAL_ADDRESS` (a real postal address; it is in every email).
