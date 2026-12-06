@@ -12,7 +12,7 @@ export default async function DataPage() {
   await adminOrRedirect();
   await connectDb();
   const [settings, tools, replacements] = await Promise.all([getSettings(), Tool.find({}).sort({ category: 1, name: 1 }).lean(), Replacement.find({}).sort({ name: 1 }).lean()]);
-  const price = (n: number | null | undefined) => (typeof n === 'number' ? `$${n % 1 ? n.toFixed(2) : n}` : '—');
+  const price = (r: { low: number; base: number; high: number } | null | undefined) => (r ? (r.low === r.high ? `${r.base}` : `${r.base} (${r.low}–${r.high})`) : '—');
 
   return (
     <>
@@ -46,7 +46,7 @@ export default async function DataPage() {
                   <th>Flat / month</th>
                   <th>We replace it with</th>
                   <th>DNS signals</th>
-                  <th>Script hosts</th>
+                  <th>Website signals</th>
                   <th>Price checked</th>
                 </tr>
               </thead>
@@ -55,9 +55,9 @@ export default async function DataPage() {
                   <tr key={t.key}>
                     <td className="font-semibold">{t.name}</td>
                     <td>{t.category || '—'}</td>
-                    <td>{price(t.pricePerSeatUsd)}</td>
-                    <td>{price(t.flatMonthlyUsd)}</td>
-                    <td>{t.replaceable ? t.replacement || 'yes' : <span className="text-bone-dim">not replaced</span>}</td>
+                    <td className={t.pricing === 'seat' ? '' : 'text-bone-dim'}>{price(t.seatPrice)}</td>
+                    <td className={t.pricing === 'flat' ? '' : 'text-bone-dim'}>{price(t.flatPrice)}</td>
+                    <td>{t.offer === 'phase1' ? t.replacement : <span className="text-bone-dim">{t.offer === 'never' ? 'never replaced' : 'later, optional'}</span>}</td>
                     <td className="text-xs text-bone-muted">{t.detectionDnsTxt.join(', ') || '—'}</td>
                     <td className="text-xs text-bone-muted">{t.detectionScriptHosts.join(', ') || '—'}</td>
                     <td className="whitespace-nowrap">{t.priceCheckedAt || '—'}</td>

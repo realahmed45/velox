@@ -13,10 +13,13 @@ export function fmtDate(d: unknown, withTime = true): string {
   });
 }
 
+/** $1,234 (whole dollars). */
+export const money = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? `${Math.round(n).toLocaleString('en-US')}` : '—');
+
 export const usd = (n: unknown, digits = 2) => `$${(Number(n) || 0).toFixed(digits)}`;
 
-const GOOD = new Set(['done', 'active', 'sent', 'interested', 'qualified', 'won', 'converted', 'contacted', 'followed_up']);
-const WARN = new Set(['running', 'pending', 'queued', 'scheduled', 'sending', 'onboarding', 'paused', 'question', 'in_progress', 'new', 'replied', 'out_of_office']);
+const GOOD = new Set(['done', 'confirmed', 'active', 'sent', 'interested', 'qualified', 'won', 'converted', 'contacted', 'followed_up']);
+const WARN = new Set(['running', 'likely', 'researching', 'researched', 'pending', 'queued', 'scheduled', 'sending', 'onboarding', 'paused', 'question', 'in_progress', 'new', 'replied', 'out_of_office']);
 const BAD = new Set(['failed', 'error', 'bounced', 'bounce', 'cancelled', 'blocked', 'unsubscribed', 'unsubscribe', 'not_interested', 'lost']);
 
 export function badgeClass(status: string | undefined | null): string {

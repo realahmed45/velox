@@ -24,16 +24,19 @@ function summarize(result: unknown): string {
 }
 
 /** Buttons that queue background jobs, and a live table of recent jobs (refreshes every 3 seconds). */
-export function JobsPanel({ buttons }: { buttons: Array<{ type: string; label: string; hint: string }> }) {
+export function JobsPanel({ buttons }: { buttons: Array<{ type: string; label: string; hint: string; url?: string; body?: Record<string, unknown>; disabled?: string }> }) {
   const router = useRouter();
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [workerLastSeen, setWorkerLastSeen] = useState<string | null>(null);
+  const [research, setResearch] = useState<{ waiting: number; running: string[] }>({ waiting: 0, running: [] });
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const data = await api<{ jobs: JobRow[]; workerLastSeen: string | null }>('/api/admin/jobs');
+      const data = await api<{ jobs: JobRow[]; workerLastSeen: string | null; research: { waiting: number; running: string[] } }>('/api/admin/jobs');
+      setResearch(data.research ?? { waiting: 0, running: [] });
       setJobs((prev) => {
         // When a job finishes, refresh the page so the numbers around this panel update.
         if (prev.some((p) => p.status !== 'done' && data.jobs.find((j) => j.id === p.id)?.status === 'done')) router.refresh();
@@ -51,11 +54,13 @@ export function JobsPanel({ buttons }: { buttons: Array<{ type: string; label: s
     return () => clearInterval(t);
   }, [load]);
 
-  async function start(type: string) {
-    setBusy(type);
+  async function start(b: { type: string; url?: string; body?: Record<string, unknown> }) {
+    setBusy(b.type);
     setError('');
+    setNotice('');
     try {
-      await api('/api/admin/jobs', { body: { type } });
+      const res = await api<{ message?: string }>(b.url ?? '/api/admin/jobs', { body: b.body ?? { type: b.type } });
+      setNotice(res.message ?? '');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start the job');
@@ -70,14 +75,27 @@ export function JobsPanel({ buttons }: { buttons: Array<{ type: string; label: s
       <div className="flex flex-wrap gap-3">
         {buttons.map((b) => (
           <div key={b.type}>
-            <button type="button" className="btn-gold btn-sm" disabled={!!busy} onClick={() => start(b.type)}>
+            <button type="button" className="btn-gold btn-sm" disabled={!!busy || !!b.disabled} title={b.disabled} onClick={() => start(b)}>
               {busy === b.type ? 'Starting…' : b.label}
             </button>
-            <p className="mt-1 max-w-xs text-xs text-bone-dim">{b.hint}</p>
+            <p className="mt-1 max-w-xs text-xs text-bone-dim">{b.disabled ?? b.hint}</p>
           </div>
         ))}
       </div>
       {error && <p className="mt-3 text-sm text-bad">{error}</p>}
+      {notice && !error && <p className="mt-3 text-sm text-ok">{notice}</p>}
+      {(research.waiting > 0 || research.running.length > 0) && (
+        <div className="mt-4 border border-gold/40 p-3 text-sm">
+          <p className="font-bold text-gold">
+            Research in progress: {research.running.length} running, {research.waiting} waiting
+          </p>
+          {research.running.map((r, i) => (
+            <p key={i} className="mt-1 text-bone-muted">
+              {r}
+            </p>
+          ))}
+        </div>
+      )}
       {waiting && <p className="mt-3 text-sm text-bad">A job has been waiting for more than 20 seconds. Is the worker running? (npm run dev:worker)</p>}
       <p className="mt-4 text-xs text-bone-dim">Worker last active: {workerLastSeen ? fmtDate(workerLastSeen) : 'not yet seen'}</p>
       {jobs.length > 0 && (

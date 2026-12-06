@@ -4,7 +4,8 @@ loadRootEnv();
 import os from 'node:os';
 import cron from 'node-cron';
 import { connectDb, disconnectDb } from '@velox/core/db';
-import { claimNextJob, completeJob, enqueue, failJob, heartbeat, pruneOldJobs, unlockStaleJobs, type JobType } from '@velox/core/queue';
+import { claimNextJob, completeJob, enqueue, failJob, heartbeat, pruneOldJobs, releaseJobsOfDeadWorkers, unlockStaleJobs, type JobType } from '@velox/core/queue';
+import { closeBrowser } from '@velox/core/research/website';
 import { handlers } from './handlers';
 
 const WORKER_ID = `${os.hostname()}-${process.pid}`;
@@ -62,8 +63,8 @@ function schedule() {
   const every = (expr: string, type: JobType, timezone = 'UTC') =>
     cron.schedule(expr, () => void enqueue(type, {}, { unique: true, maxAttempts: 1 }).catch((e) => console.error(`[cron] ${type}:`, e.message)), { timezone });
 
-  // Recurring jobs (sending, inbox polling, daily report) are added in Phase 4.
-  void every;
+  // Autopilot keeps research moving. Sending, inbox polling and the daily report are added in Phase 4.
+  every('*/10 * * * *', 'autopilot.tick');
 
   cron.schedule('*/5 * * * *', () => void unlockStaleJobs().then((n) => n && console.log(`[worker] unlocked ${n} stale job(s)`)).catch(() => {}));
   cron.schedule('30 3 * * *', () => void pruneOldJobs().catch(() => {}));
@@ -73,6 +74,8 @@ async function main() {
   await connectDb();
   console.log(`[worker] ${WORKER_ID} connected. Polling every ${POLL_MS / 1000}s, up to ${MAX_CONCURRENT} jobs at once.`);
   await unlockStaleJobs();
+  const released = await releaseJobsOfDeadWorkers(os.hostname(), WORKER_ID);
+  if (released) console.log(`[worker] put ${released} job(s) of an earlier worker process back in the queue`);
   schedule();
   await loop();
 }
@@ -83,6 +86,7 @@ async function shutdown(signal: string) {
   console.log(`[worker] ${signal} received, finishing ${running} running job(s)…`);
   const deadline = Date.now() + 25_000;
   while (running > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500));
+  await closeBrowser().catch(() => {});
   await disconnectDb().catch(() => {});
   process.exit(0);
 }

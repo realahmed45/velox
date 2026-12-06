@@ -23,7 +23,10 @@
     "test": "tsx --test packages/core/test/*.test.ts",
     "smoke": "tsx scripts/smoke.ts",
     "dev:db": "tsx scripts/dev-db.ts",
-    "import-data": "tsx scripts/import-data.ts"
+    "import-data": "tsx scripts/import-data.ts",
+    "research": "tsx scripts/research.ts",
+    "peek": "tsx scripts/peek-site.ts",
+    "reset-research": "tsx scripts/reset-research.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

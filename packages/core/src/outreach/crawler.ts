@@ -22,18 +22,45 @@ const BAD_DOMAIN = /(example\.(com|org|net)|domain\.com|email\.com|yourdomain|se
 const FILE_EXT = /\.(png|jpe?g|gif|webp|svg|avif|css|js|ico|woff2?|ttf|pdf|mp4)$/i;
 const EMAIL_RE = /[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
 
-/** Minimal robots.txt check for "User-agent: *" Disallow rules. */
-function parseRobots(txt: string): (path: string) => boolean {
-  const disallow: string[] = [];
-  let applies = false;
+/**
+ * robots.txt check. Uses the group written for our own robot when there is one, otherwise the "*" group.
+ * Supports Allow and Disallow with "*" wildcards and "$" end anchors; the longest matching rule wins
+ * (Allow wins a tie), which is how the major search engines read the file.
+ */
+export function parseRobots(txt: string): (path: string) => boolean {
+  type Rule = { allow: boolean; pattern: string };
+  const groups: Array<{ agents: string[]; rules: Rule[] }> = [];
+  let current: { agents: string[]; rules: Rule[] } | null = null;
+  let lastWasAgent = false;
   for (const raw of txt.split(/\r?\n/)) {
     const line = raw.split('#')[0].trim();
     const [k, ...rest] = line.split(':');
     const v = rest.join(':').trim();
-    if (/^user-agent$/i.test(k)) applies = v === '*' || /veloxbot/i.test(v);
-    else if (applies && /^disallow$/i.test(k) && v) disallow.push(v);
+    if (/^user-agent$/i.test(k)) {
+      // Several User-agent lines in a row share one group of rules.
+      if (!current || !lastWasAgent) groups.push((current = { agents: [], rules: [] }));
+      current.agents.push(v.toLowerCase());
+      lastWasAgent = true;
+    } else if (/^(dis)?allow$/i.test(k)) {
+      if (current && v) current.rules.push({ allow: /^allow$/i.test(k), pattern: v });
+      lastWasAgent = false;
+    }
   }
-  return (path) => !disallow.some((d) => path.startsWith(d.replace(/\*.*$/, '')));
+  const ours = groups.filter((g) => g.agents.some((a) => a.includes('velox')));
+  const rules = (ours.length ? ours : groups.filter((g) => g.agents.includes('*'))).flatMap((g) => g.rules);
+  const matchers = rules.map((r) => {
+    const anchored = r.pattern.endsWith('$');
+    const body = (anchored ? r.pattern.slice(0, -1) : r.pattern).split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+    return { allow: r.allow, length: r.pattern.length, re: new RegExp(`^${body}${anchored ? '$' : ''}`) };
+  });
+  return (path) => {
+    let best: { allow: boolean; length: number } | null = null;
+    for (const m of matchers) {
+      if (!m.re.test(path)) continue;
+      if (!best || m.length > best.length || (m.length === best.length && m.allow)) best = m;
+    }
+    return best ? best.allow : true;
+  };
 }
 
 async function fetchText(url: string, maxBytes = 1_000_000): Promise<string> {

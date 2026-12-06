@@ -11,3 +11,6 @@ export * from './data/csv';
 export * from './data/import';
 export * from './outreach/time';
 export * from './outreach/accounts';
+export * from './research/markets';
+export * from './research/estimate';
+export * from './research/detect';

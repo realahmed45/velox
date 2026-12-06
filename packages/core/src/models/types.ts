@@ -11,6 +11,29 @@ interface Base {
 export type Confidence = 'confirmed' | 'likely' | 'assumed';
 
 // ── Price data (imported from data/*.csv) ───────────────────────────────────
+export interface PriceRange {
+  low: number;
+  base: number;
+  high: number;
+}
+export interface HostSignature {
+  host: string;
+  /** Optional path prefix, e.g. "/embed". */
+  path?: string;
+  /** Signals the research files mark "unverified" only ever give a "likely" detection. */
+  unverified?: boolean;
+}
+export interface ToolSignatures {
+  scriptHosts: HostSignature[];
+  /** Substrings of script URLs (for scripts served from the agency's own domain). */
+  urlContains: string[];
+  txt: string[];
+  spf: string[];
+  mx: string[];
+  cname: HostSignature[];
+  keywords: string[];
+}
+
 /** One SaaS tool agencies pay for (a row of data/agencies_tools.csv). */
 export interface ToolDoc extends Base {
   key: string; // slug of the name, e.g. "clickup"
@@ -20,8 +43,20 @@ export interface ToolDoc extends Base {
   pricePerSeatUsd: number | null;
   /** Flat monthly price in USD for tools not priced per seat. */
   flatMonthlyUsd: number | null;
+  /** True only for tools in the Phase 1 offer. */
   replaceable: boolean;
   replacement: string;
+  /** Normalised category (project, time, crm …) used for seat rules and "one tool per group". */
+  group: string;
+  /** phase1 = we replace it now, later = optional later, never = we never replace it. */
+  offer: 'phase1' | 'later' | 'never';
+  /** Price range read from the CSV cell: lowest, first-listed (typical plan) and highest figure. */
+  seatPrice: PriceRange | null;
+  flatPrice: PriceRange | null;
+  /** Whether the bill is seats × price or one flat amount. */
+  pricing: 'seat' | 'flat' | 'none';
+  /** Detection signals parsed from the CSV's detection columns. */
+  signatures: ToolSignatures;
   detectionDnsTxt: string[];
   detectionScriptHosts: string[];
   priceCheckedAt: string;
@@ -57,6 +92,7 @@ export interface AgencyDoc extends Base {
   rating?: number;
   reviewCount?: number;
   source: 'places' | 'csv' | 'manual';
+  campaignId?: Id | null;
   /** Size band typed in by hand from Clutch etc., e.g. "50 - 249". */
   sizeBand: string;
   headcountEstimate: number | null;
@@ -65,11 +101,42 @@ export interface AgencyDoc extends Base {
   /** Sells web / app development: flagged, not skipped ("we'll do it ourselves"). */
   sellsDevelopment: boolean;
   holdingGroup: string;
+  /** Words from the site that suggest an in-house tools or IT team ('' when none). */
+  internalToolsSignal: string;
   status: AgencyStatus;
   skipReason: string;
+  /** Set when Ahmed overrules the automatic decision; research never changes it back. */
+  manualDecision: 'qualified' | 'skipped' | '';
   researchedAt?: Date | null;
   researchError?: string | null;
   notes: string;
+  /** People named on the team page (most senior first). Used for the greeting in Phase 3. */
+  keyPeople: Array<{ name: string; role: string }>;
+  /** Short facts found during research, e.g. "HubSpot partner", "careers page hosted on Workable". */
+  flags: string[];
+  /** What was looked at, so every finding can be traced. */
+  research?: ResearchLog | null;
+}
+
+export interface ResearchLog {
+  engine: 'playwright' | 'fetch';
+  pages: Array<{ url: string; kind: string; status: number }>;
+  thirdPartyHosts: string[];
+  dns: { txt: number; mx: string[]; wildcard: boolean; subdomains: Array<{ name: string; target: string }>; errors: string[] };
+  openRoles: number;
+  usedAi: boolean;
+  seconds: number;
+}
+
+// ── Campaigns (which country and cities autopilot works through) ────────────
+export interface CampaignDoc extends Base {
+  name: string;
+  country: string; // market code, e.g. "GB"
+  cities: string[];
+  queries: string[];
+  status: 'active' | 'paused' | 'done';
+  /** One entry per (city, query) search already run. */
+  searches: Array<{ city: string; query: string; at: Date; found: number; added: number; error?: string }>;
 }
 
 export interface ContactDoc extends Base {
@@ -86,7 +153,7 @@ export interface ContactDoc extends Base {
 }
 
 export interface Evidence {
-  type: 'dns_txt' | 'spf' | 'mx' | 'dkim' | 'subdomain' | 'script' | 'careers' | 'assumed';
+  type: 'dns_txt' | 'spf' | 'mx' | 'dkim' | 'subdomain' | 'script' | 'iframe' | 'link' | 'careers' | 'assumed';
   detail: string;
   url?: string;
 }
@@ -97,19 +164,31 @@ export interface ToolDetectionDoc extends Base {
   category: string;
   confidence: Confidence;
   evidence: Evidence[];
+  /** False for tools that are not in the price file (detected, but no cost line). */
+  priced: boolean;
 }
 
 export interface CostLine {
   toolKey: string;
   toolName: string;
   category: string;
+  /** 'seat' = seats × price, 'flat' = one monthly amount. */
+  pricing: 'seat' | 'flat';
   seats: number;
+  seatsLow: number;
+  seatsHigh: number;
   pricePerSeatUsd: number;
+  monthlyLowUsd: number;
   monthlyUsd: number;
+  monthlyHighUsd: number;
   source: 'detected' | 'assumed';
   confidence: Confidence;
+  offer: 'phase1' | 'later' | 'never';
   replaceable: boolean;
   replacement: string;
+  /** False when another tool of the same kind is already counted (never count two project tools). */
+  counted: boolean;
+  note: string;
 }
 export interface CostEstimateDoc extends Base {
   agencyId: Id;
@@ -253,6 +332,11 @@ export interface SettingsDoc extends Base {
   sendWindowStartHour: number;
   sendWindowEndHour: number;
   placesMaxResults: number;
+  /** Autopilot limits: agencies researched per day, and paid Places searches per day. */
+  researchPerDay: number;
+  placesSearchesPerDay: number;
+  /** Briefing rule: skip agencies that show signs of their own tools or IT team. Can be switched off. */
+  skipInternalTools: boolean;
   /** When the price data was last imported, and how many rows. */
   dataImportedAt?: Date | null;
   dataImportSummary?: string;

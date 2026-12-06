@@ -1,7 +1,7 @@
 import { Job, type JobDoc } from './models';
 
-// Job types grow with each build phase. Phase 1: the test job and the price-data import.
-export type JobType = 'test.echo' | 'data.import';
+// Job types grow with each build phase. Phase 1: the test job and the price-data import. Phase 2: research.
+export type JobType = 'test.echo' | 'data.import' | 'leads.find' | 'research.agency' | 'autopilot.tick';
 
 const STALE_LOCK_MS = 10 * 60 * 1000;
 
@@ -60,6 +60,14 @@ export async function unlockStaleJobs(): Promise<number> {
   const stale = await Job.find({ status: 'running', lockedAt: { $lt: cutoff } }).lean();
   for (const job of stale) await failJob(job as JobDoc, new Error('Worker lock expired (crash recovery)'));
   return stale.length;
+}
+
+/** On start-up: jobs left "running" by an earlier worker process on this same machine can never finish. */
+export async function releaseJobsOfDeadWorkers(hostname: string, currentWorkerId: string): Promise<number> {
+  const running = await Job.find({ status: 'running', lockedBy: { $ne: currentWorkerId } }).lean();
+  const orphans = running.filter((j) => (j.lockedBy ?? '').startsWith(`${hostname}-`));
+  for (const job of orphans) await failJob(job as JobDoc, new Error('Worker restarted while this job was running'));
+  return orphans.length;
 }
 
 /** Keep the collection small: drop finished jobs older than 14 days. */

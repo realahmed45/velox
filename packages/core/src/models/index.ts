@@ -24,6 +24,12 @@ const ToolSchema = new Schema<any>(
     flatMonthlyUsd: { type: Number, default: null },
     replaceable: { type: Boolean, default: false },
     replacement: { type: String, default: '' },
+    group: { type: String, default: 'other' },
+    offer: { type: String, enum: ['phase1', 'later', 'never'], default: 'later' },
+    seatPrice: { type: Mixed, default: null },
+    flatPrice: { type: Mixed, default: null },
+    pricing: { type: String, enum: ['seat', 'flat', 'none'], default: 'none' },
+    signatures: { type: Mixed, default: {} },
     detectionDnsTxt: { type: [String], default: [] },
     detectionScriptHosts: { type: [String], default: [] },
     priceCheckedAt: { type: String, default: '' },
@@ -62,23 +68,43 @@ const AgencySchema = new Schema<any>(
     rating: Number,
     reviewCount: Number,
     source: { type: String, enum: ['places', 'csv', 'manual'], default: 'manual' },
+    campaignId: { type: ObjectId, ref: 'Campaign', index: true },
     sizeBand: { type: String, default: '' },
     headcountEstimate: { type: Number, default: null },
     headcountSource: { type: String, default: '' },
     headcountConfidence: { type: String, enum: ['high', 'medium', 'low', ''], default: '' },
     sellsDevelopment: { type: Boolean, default: false },
     holdingGroup: { type: String, default: '' },
+    internalToolsSignal: { type: String, default: '' },
     status: { type: String, enum: AGENCY_STATUSES, default: 'new', index: true },
     skipReason: { type: String, default: '' },
+    manualDecision: { type: String, enum: ['qualified', 'skipped', ''], default: '' },
     researchedAt: Date,
     researchError: String,
     notes: { type: String, default: '' },
+    keyPeople: { type: [{ _id: false, name: String, role: String }], default: [] },
+    flags: { type: [String], default: [] },
+    research: { type: Mixed, default: null },
   },
   ts,
 );
 // One record per domain (agencies without a website are allowed and not deduplicated).
 AgencySchema.index({ domain: 1 }, { unique: true, partialFilterExpression: { domain: { $gt: '' } } });
 export const Agency = def<T.AgencyDoc>('Agency', AgencySchema);
+
+// ── Campaign ────────────────────────────────────────────────────────────────
+const CampaignSchema = new Schema<any>(
+  {
+    name: { type: String, required: true, trim: true },
+    country: { type: String, required: true, index: true },
+    cities: { type: [String], default: [] },
+    queries: { type: [String], default: ['marketing agency', 'digital agency'] },
+    status: { type: String, enum: ['active', 'paused', 'done'], default: 'active', index: true },
+    searches: { type: [{ _id: false, city: String, query: String, at: Date, found: Number, added: Number, error: String }], default: [] },
+  },
+  ts,
+);
+export const Campaign = def<T.CampaignDoc>('Campaign', CampaignSchema);
 
 // ── Contact ─────────────────────────────────────────────────────────────────
 const ContactSchema = new Schema<any>(
@@ -106,6 +132,7 @@ const ToolDetectionSchema = new Schema<any>(
     category: { type: String, default: '' },
     confidence: { type: String, enum: CONFIDENCE, required: true },
     evidence: [{ _id: false, type: { type: String, required: true }, detail: { type: String, default: '' }, url: String }],
+    priced: { type: Boolean, default: true },
   },
   ts,
 );
@@ -123,13 +150,21 @@ const CostEstimateSchema = new Schema<any>(
         toolKey: String,
         toolName: String,
         category: String,
+        pricing: String,
         seats: Number,
+        seatsLow: Number,
+        seatsHigh: Number,
         pricePerSeatUsd: Number,
+        monthlyLowUsd: Number,
         monthlyUsd: Number,
+        monthlyHighUsd: Number,
         source: { type: String, enum: ['detected', 'assumed'] },
         confidence: { type: String, enum: CONFIDENCE },
+        offer: String,
         replaceable: Boolean,
         replacement: String,
+        counted: { type: Boolean, default: true },
+        note: { type: String, default: '' },
       },
     ],
     monthlyLowUsd: Number,
@@ -299,6 +334,9 @@ const SettingsSchema = new Schema<any>(
     sendWindowStartHour: { type: Number, default: 9 },
     sendWindowEndHour: { type: Number, default: 17 },
     placesMaxResults: { type: Number, default: 60 },
+    researchPerDay: { type: Number, default: 40 },
+    placesSearchesPerDay: { type: Number, default: 4 },
+    skipInternalTools: { type: Boolean, default: true },
     dataImportedAt: Date,
     dataImportSummary: { type: String, default: '' },
   },

@@ -6,6 +6,8 @@ import { api } from '@/lib/fetcher';
 
 const ITEMS = [
   { href: '/admin', label: 'Today' },
+  { href: '/admin/campaigns', label: 'Campaigns' },
+  { href: '/admin/prospects', label: 'Prospects' },
   { href: '/admin/data', label: 'Price data' },
   { href: '/admin/accounts', label: 'Email accounts' },
   { href: '/admin/settings', label: 'Settings' },

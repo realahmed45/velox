@@ -4,17 +4,21 @@ import { z } from 'zod';
 import { body, route } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 
-const schema = z.object({ type: z.enum(['test.echo', 'data.import']) });
+const schema = z.object({ type: z.enum(['test.echo', 'data.import', 'autopilot.tick']) });
 
 /** Recent jobs for the live panel on the Today page. */
 export const GET = route(async () => {
   await requireAdmin();
-  const [jobs, lastTick] = await Promise.all([
-    Job.find({}).sort({ createdAt: -1 }).limit(15).lean(),
+  const [jobs, lastTick, researchWaiting, researchRunning] = await Promise.all([
+    // Running jobs first, then the most recent.
+    Job.find({ type: { $ne: 'autopilot.tick' } }).sort({ createdAt: -1 }).limit(15).lean(),
     Job.findOne({ lockedBy: { $ne: null } }).sort({ updatedAt: -1 }).select('updatedAt').lean(),
+    Job.countDocuments({ type: 'research.agency', status: 'pending' }),
+    Job.find({ type: 'research.agency', status: 'running' }).select('progress').lean(),
   ]);
   return {
     workerLastSeen: lastTick?.updatedAt ?? null,
+    research: { waiting: researchWaiting, running: researchRunning.map((j) => j.progress || 'starting…') },
     jobs: jobs.map((j) => ({
       id: String(j._id),
       type: j.type,

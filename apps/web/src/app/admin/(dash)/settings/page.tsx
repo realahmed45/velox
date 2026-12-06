@@ -1,8 +1,8 @@
-import { SEND_RULES, TARGET, VELOX_PRICING } from '@velox/core/config';
+import { ASSUMED_TOOLS, RESEARCH, SEAT_RULES, SEND_RULES, TARGET, VELOX_PRICING } from '@velox/core/config';
 import { connectDb } from '@velox/core/db';
 import { getSettings } from '@velox/core/models';
 import { PageHeader, Section } from '@/components/admin/parts';
-import { ApiForm } from '@/components/admin/ui';
+import { ApiForm, Toggle } from '@/components/admin/ui';
 import { adminOrRedirect } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -49,7 +49,7 @@ export default async function SettingsPage() {
           <p className="mt-4 text-xs text-bone-dim">Set these as environment variables. Values are never shown here.</p>
         </Section>
 
-        <Section title="Send window">
+        <Section title="Limits">
           <ApiForm
             url="/api/admin/settings"
             method="PATCH"
@@ -57,11 +57,25 @@ export default async function SettingsPage() {
               { name: 'sendWindowStartHour', label: 'Start hour (recipient local time)', type: 'number', step: '1', required: true, defaultValue: settings.sendWindowStartHour },
               { name: 'sendWindowEndHour', label: 'End hour', type: 'number', step: '1', required: true, defaultValue: settings.sendWindowEndHour },
               { name: 'placesMaxResults', label: 'Agencies per city search (max 60)', type: 'number', step: '1', required: true, defaultValue: settings.placesMaxResults },
+              { name: 'researchPerDay', label: 'Agencies researched per day (autopilot)', type: 'number', step: '1', required: true, defaultValue: settings.researchPerDay ?? RESEARCH.researchPerDay },
+              { name: 'placesSearchesPerDay', label: 'City searches per day (autopilot)', type: 'number', step: '1', required: true, defaultValue: settings.placesSearchesPerDay ?? RESEARCH.placesSearchesPerDay, help: 'Each search is a paid Google Places request.' },
             ]}
           />
           <p className="mt-3 text-xs text-bone-dim">Emails only go out Monday to Friday inside this window. Sending itself is built in Phase 4.</p>
         </Section>
       </div>
+
+      <Section title="Qualification rules you can switch">
+        <div className="max-w-xl">
+          <Toggle
+            url="/api/admin/settings"
+            name="skipInternalTools"
+            value={settings.skipInternalTools !== false}
+            label="Skip agencies with their own tools team"
+            hint="On (the briefing's rule): an agency whose website talks about building its own tools or technology is skipped, because it is likely to say “we will do it ourselves”. Off: such agencies stay in, with the quote shown as a warning. Switching re-decides every researched agency at once."
+          />
+        </div>
+      </Section>
 
       <Section title="Rules built into the code">
         <dl className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
@@ -73,6 +87,30 @@ export default async function SettingsPage() {
           ))}
         </dl>
         <p className="mt-4 text-xs text-bone-dim">These follow the project briefing and are changed in packages/core/src/config/index.ts, not here.</p>
+      </Section>
+
+      <Section title="How seats are estimated">
+        <p className="mb-4 max-w-3xl text-sm text-bone-muted">
+          Seats = headcount × the share below (low / middle / high). These shares are working assumptions, not measured figures. When no project tool or time tracker is found, one typical tool is added and labelled
+          &ldquo;assumed&rdquo; ({ASSUMED_TOOLS.map((a) => a.toolKey).join(', ')}).
+        </p>
+        <dl className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
+          {Object.entries(SEAT_RULES)
+            .filter(([group]) => group !== 'other')
+            .map(([group, r]) => (
+              <div key={group} className="flex justify-between gap-4 border-b border-ink-600 py-1.5">
+                <dt className="text-bone-muted">
+                  {group.replace(/_/g, ' ')} <span className="text-bone-dim">({r.who})</span>
+                </dt>
+                <dd className="whitespace-nowrap text-right">
+                  {Math.round(r.low * 100)}% / {Math.round(r.base * 100)}% / {Math.round(r.high * 100)}%
+                </dd>
+              </div>
+            ))}
+        </dl>
+        <p className="mt-4 text-xs text-bone-dim">
+          Research pace: one DNS lookup per {RESEARCH.dnsGapMs / 1000} second and one page per {RESEARCH.webGapMs / 1000} seconds per agency, at most {RESEARCH.maxPages} pages, robots.txt respected.
+        </p>
       </Section>
     </>
   );

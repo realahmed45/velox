@@ -4,13 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Replacement, Settings, Tool } from '../models/index';
-import { firstNumber, parseCsv, slug, splitList, truthy } from './csv';
+import { offerFor, toolGroup } from '../config/index';
+import { parseCsv, slug } from './csv';
+import { parsePriceRange, parseSignatures, seatPriceIsAddOn } from './signatures';
 
 export const TOOLS_FILE = 'agencies_tools.csv';
 export const REPLACEMENTS_FILE = 'opensource_replacements.csv';
 
 /** Projects whose licences forbid hosting them for clients (briefing, licence rules). */
-const NOT_FOR_CLIENTS = /^(outline|invoice ?ninja|windmill|affine|n8n)\b/i;
+const NOT_FOR_CLIENTS = /^(outline|invoice ?ninja|windmill|affine|n8n|atrium|cal\.(com|diy))\b/i;
 
 type Row = Record<string, string>;
 /** First column whose header matches one of the patterns. */
@@ -39,10 +41,8 @@ const TOOL_FIELDS: Record<string, RegExp[]> = {
   category: [/^category$/i, /categor/i],
   pricePerSeat: [/price.*(seat|user)|(seat|user).*price|per[_ ](seat|user)/i],
   flatMonthly: [/flat|price.*(month|mo)\b(?!.*(seat|user))/i],
-  replaceable: [/^replaceable$/i, /replac(e|eable)\??$/i, /in[_ ]phase/i],
-  replacement: [/replacement|replace[_ ]with|open[_ ]?source/i],
-  detectionDnsTxt: [/detection[_ ]dns/i, /dns/i],
-  detectionScriptHosts: [/detection[_ ]script/i, /script/i],
+  replacement: [/^replacement$/i, /replace[_ ]with/i],
+  replacementType: [/replacement[_ ]type/i],
   priceCheckedAt: [/checked|verified|as[_ ]of/i],
 };
 const REPLACEMENT_FIELDS: Record<string, RegExp[]> = {
@@ -92,6 +92,12 @@ export async function importTools(csvText: string | null): Promise<ImportReport>
       report.problems.push(`Row ${i + 2}: "${values.name}" appears twice; the later row wins.`);
     }
     keys.push(key);
+    const seatPrice = parsePriceRange(values.pricePerSeat);
+    const flatPrice = parsePriceRange(values.flatMonthly);
+    // Seats × price unless the tool is sold flat, or its per-seat figure is only the price of an extra seat.
+    const pricing = seatPrice && !(flatPrice && seatPriceIsAddOn(values.pricePerSeat)) ? 'seat' : flatPrice ? 'flat' : 'none';
+    const { offer, replacement } = offerFor(values.name, values.replacementType);
+    const signatures = parseSignatures(row);
     await Tool.updateOne(
       { key },
       {
@@ -99,12 +105,19 @@ export async function importTools(csvText: string | null): Promise<ImportReport>
           key,
           name: values.name,
           category: values.category ?? '',
-          pricePerSeatUsd: firstNumber(values.pricePerSeat),
-          flatMonthlyUsd: firstNumber(values.flatMonthly),
-          replaceable: values.replaceable !== undefined ? truthy(values.replaceable) : !!(values.replacement ?? '').trim(),
-          replacement: values.replacement ?? '',
-          detectionDnsTxt: splitList(values.detectionDnsTxt),
-          detectionScriptHosts: splitList(values.detectionScriptHosts),
+          group: toolGroup(values.category ?? ''),
+          pricePerSeatUsd: seatPrice?.base ?? null,
+          flatMonthlyUsd: flatPrice?.base ?? null,
+          seatPrice,
+          flatPrice,
+          pricing,
+          offer,
+          replaceable: offer === 'phase1',
+          // The briefing's Phase 1 table decides what we install; the CSV's own suggestion is kept for the rest.
+          replacement: offer === 'phase1' ? replacement : offer === 'never' ? '' : (values.replacement ?? ''),
+          signatures,
+          detectionDnsTxt: [...signatures.txt, ...signatures.spf.map((h) => `SPF ${h}`), ...signatures.mx.map((h) => `MX ${h}`), ...signatures.cname.map((h) => `CNAME ${h.host}`)],
+          detectionScriptHosts: [...signatures.scriptHosts.map((h) => h.host + (h.path ?? '')), ...signatures.urlContains],
           priceCheckedAt: values.priceCheckedAt ?? '',
           raw: row,
         },
@@ -143,7 +156,7 @@ export async function importReplacements(csvText: string | null): Promise<Import
     }
     keys.push(key);
     // Never trust the CSV alone for the projects the briefing forbids.
-    const allowed = NOT_FOR_CLIENTS.test(values.name) ? false : values.allowed !== undefined ? /^(y|yes|true|1|ok|allowed)\b/i.test(values.allowed) : true;
+    const allowed = NOT_FOR_CLIENTS.test(values.name) ? false : values.allowed !== undefined ? /^(y|yes|true|1|ok|allowed)\b/i.test(values.allowed.trim()) : true;
     await Replacement.updateOne({ key }, { $set: { key, name: values.name, replaces: values.replaces ?? '', licence: values.licence ?? '', allowedForClients: allowed, raw: row } }, { upsert: true });
     report.imported++;
   }
