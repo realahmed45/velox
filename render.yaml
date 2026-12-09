@@ -1,0 +1,14 @@
+# One Render web service that runs the website and the worker together.
+# Secrets are added in the Render dashboard (see .env.example); none are stored here.
+services:
+  - type: web
+    name: velox
+    runtime: node
+    buildCommand: npm ci --include=dev && npm run build:all
+    startCommand: npm run start:all
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.11.0
+      - key: APP_URL
+        value: https://velox.click

@@ -28,7 +28,15 @@ try {
   console.log('  ok  the owner sees the Admin link and the admin page opens');
 
   // Manual plan override on the newest test user, then back to Free.
-  const row = page.locator('tbody tr', { hasText: '@smoke.velox.test' }).first();
+  await page.getByText('Places spend today').waitFor();
+  // A removal request from the public form: hiding with text that matches nothing changes nothing.
+  const removal = page.locator('tbody tr', { hasText: 'E2E Removal' }).first();
+  if (await removal.count()) {
+    await removal.getByRole('button', { name: 'Hide' }).click();
+    await page.getByText('Nothing was changed.').waitFor();
+    console.log('  ok  removal requests are listed; hiding reports how many businesses matched');
+  }
+  const row = page.locator('tbody tr', { hasText: '@smoke.velox.test' }).filter({ has: page.locator('select') }).first();
   if (await row.count()) {
     await row.locator('select').selectOption('starter');
     await row.getByRole('button', { name: 'Set' }).click();

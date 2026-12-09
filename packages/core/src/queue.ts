@@ -3,7 +3,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
 
-export type JobType = 'test.echo' | 'search.run';
+export type JobType = 'test.echo' | 'search.run' | 'enrich.business';
 
 export interface ClaimedJob {
   id: string;

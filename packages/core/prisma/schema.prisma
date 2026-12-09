@@ -55,6 +55,10 @@ model User {
   workspace   Workspace? @relation("members", fields: [workspaceId], references: [id])
   role        Role       @default(owner)
 
+  // Referral: refCode is this user's own code; referredById is who invited them.
+  refCode      String? @unique
+  referredById String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -62,6 +66,7 @@ model User {
   searches        Search[]
   exports         Export[]
   usage           UsageCounter?
+  integration     Integration?
   ownedWorkspaces Workspace[]   @relation("owner")
 }
 
@@ -104,14 +109,33 @@ model Workspace {
   parentId  String? // sub-workspaces (Agency plan)
   createdAt DateTime @default(now())
 
-  members  User[]   @relation("members")
+  members  User[]            @relation("members")
   searches Search[]
+  invites  WorkspaceInvite[]
+}
+
+// An email invited to a workspace. It becomes a membership when that person signs in.
+model WorkspaceInvite {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  email       String
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, email])
+  @@index([email])
 }
 
 model Search {
   id          String       @id @default(cuid())
-  userId      String
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Null for the try-it search on the public page (no login); ipHash limits those per visitor.
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipHash      String?
+  maxResults  Int          @default(25) // how many leads this search may deliver (from the plan when it ran)
+  enrichLevel Int          @default(0) // 0 basic, 1 website + ads, 2 + email check (from the plan when it ran)
+  fromCache   Boolean      @default(false)
+  note        String? // shown to the user, e.g. "runs tomorrow: daily budget reached"
   workspaceId String?
   workspace   Workspace?   @relation(fields: [workspaceId], references: [id])
   niche       String
@@ -128,6 +152,22 @@ model Search {
 
   @@index([userId, createdAt])
   @@index([cacheKey, createdAt])
+  @@index([ipHash, createdAt])
+}
+
+// What Google returned for one "niche|city|country" query, so the same query is not paid for twice.
+model PlaceQuery {
+  cacheKey    String   @id
+  businessIds String[] // in Google's order
+  complete    Boolean  @default(false) // true when Google had no more pages
+  fetchedAt   DateTime @default(now())
+}
+
+// Google Places requests and their estimated cost per UTC day, for the daily cost guard.
+model PlacesSpend {
+  day      String @id // "2026-12-09"
+  requests Int    @default(0)
+  usd      Float  @default(0)
 }
 
 // Global and shared across users: one row per Google place.
@@ -168,7 +208,11 @@ model Enrichment {
   siteSpeedScore    Int?
   techStack         Json?
   siteIssues        Json?
-  enrichedLevel     Int       @default(0) // highest enrichment step done so far
+  hasMetaPixel      Boolean?
+  widgets           Json? // booking and chat widgets found on the site
+  emailChecks       Json? // { "info@x.com": { mx: true, role: true } }
+  siteError         String? // why the website could not be read
+  enrichedLevel     Int       @default(0) // highest enrichment level done so far
   enrichedAt        DateTime?
 }
 
@@ -231,4 +275,41 @@ model WebhookEvent {
   receivedAt  DateTime  @default(now())
   processedAt DateTime?
   error       String?
+}
+
+// Per-user connections. Secrets are stored encrypted (ENCRYPTION_KEY); the API key is stored as a hash.
+model Integration {
+  userId             String    @id
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ghlWebhookUrl      String?
+  webhookUrl         String?
+  googleRefreshToken String?
+  googleEmail        String?
+  apiKeyHash         String?   @unique
+  apiKeyPrefix       String?
+  apiKeyCreatedAt    DateTime?
+}
+
+model Referral {
+  id             String    @id @default(cuid())
+  referrerId     String
+  referredUserId String    @unique
+  status         String    @default("signed_up") // signed_up → paid → rewarded
+  createdAt      DateTime  @default(now())
+  paidAt         DateTime?
+  rewardedAt     DateTime?
+
+  @@index([referrerId])
+}
+
+// "Remove my business" requests from the public page.
+model RemovalRequest {
+  id           String    @id @default(cuid())
+  businessName String
+  link         String? // website or Google Maps link
+  email        String
+  note         String?
+  status       String    @default("open") // open → done | rejected
+  createdAt    DateTime  @default(now())
+  handledAt    DateTime?
 }

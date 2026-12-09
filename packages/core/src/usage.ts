@@ -125,11 +125,32 @@ function rolled(counter: UsageCounter | null, user: PlanUser, now: Date) {
   };
 }
 
+/** How deep website checks go on a plan: 0 listing only, 1 website and ads, 2 also email checks. */
+export const enrichLevelOf = (plan: Plan) => (plan.enrichment.includes('verify') ? 2 : plan.enrichment.includes('site') ? 1 : 0);
+
+/**
+ * Whose plan applies to this user. A member of a workspace uses the plan of the workspace owner;
+ * everyone else uses their own.
+ */
+async function planOwner<T extends PlanUser & { id: string; workspaceId: string | null; role: string }>(
+  db: Prisma.TransactionClient | typeof prisma,
+  user: T,
+): Promise<PlanUser> {
+  if (!user.workspaceId || user.role === 'owner') return user;
+  const workspace = await db.workspace.findUnique({ where: { id: user.workspaceId }, include: { owner: true } });
+  return workspace?.owner ?? user;
+}
+
+export async function planOf(userId: string, now = new Date()): Promise<Plan> {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  return effectivePlan(await planOwner(prisma, user), now);
+}
+
 export async function getUsage(userId: string, now = new Date()): Promise<{ plan: Plan; usage: Usage }> {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { usage: true } });
   const r = rolled(user.usage, user, now);
   return {
-    plan: effectivePlan(user, now),
+    plan: effectivePlan(await planOwner(prisma, user), now),
     usage: { searchesToday: r.searchesToday, leadsThisMonth: r.leadsThisMonth, periodEnd: r.periodEnd },
   };
 }
@@ -182,7 +203,8 @@ export async function startSearch(
 
   return prisma.$transaction(async (tx) => {
     const { user, now: usage } = await lockCounter(tx, userId, now);
-    const decision = decide(effectivePlan(user, now), usage, 'search');
+    const plan = effectivePlan(await planOwner(tx, user), now);
+    const decision = decide(plan, usage, 'search');
     if (!decision.ok) return decision;
 
     await tx.usageCounter.update({
@@ -194,6 +216,7 @@ export async function startSearch(
         leadsThisMonth: usage.leadsThisMonth,
       },
     });
+    const leadsLeft = plan.leadsPerMonth - usage.leadsThisMonth;
     const search = await tx.search.create({
       data: {
         userId,
@@ -202,6 +225,9 @@ export async function startSearch(
         city,
         country,
         cacheKey: cacheKeyFor(niche, city, country),
+        // Never deliver more than the plan's per-search size or what is left of the month.
+        maxResults: Math.max(1, Math.min(plan.leadsPerSearch, leadsLeft)),
+        enrichLevel: enrichLevelOf(plan),
       },
     });
     await enqueue('search.run', { searchId: search.id }, {}, tx);
@@ -224,6 +250,32 @@ export async function countLeads(userId: string, leads: number, now = new Date()
       },
     });
   });
+}
+
+/** The try-it search on the public page: no login, 10 results, listing data only, 3 a day per visitor. */
+export const ANON_SEARCHES_PER_DAY = 3;
+export const ANON_RESULTS = 10;
+
+export async function startAnonymousSearch(
+  ipHash: string,
+  input: SearchInput,
+  now = new Date(),
+): Promise<{ ok: true; searchId: string } | { ok: false; message: string }> {
+  const niche = input.niche.trim().replace(/\s+/g, ' ');
+  const city = input.city.trim().replace(/\s+/g, ' ');
+  if (niche.length < 2 || niche.length > 80 || city.length < 2 || city.length > 80) {
+    return { ok: false, message: 'Enter a niche and a city.' };
+  }
+  const since = new Date(`${dayKey(now)}T00:00:00Z`);
+  const used = await prisma.search.count({ where: { userId: null, ipHash, createdAt: { gte: since } } });
+  if (used >= ANON_SEARCHES_PER_DAY) {
+    return { ok: false, message: 'You have used the free previews for today. Create a free account to keep searching.' };
+  }
+  const search = await prisma.search.create({
+    data: { ipHash, niche, city, cacheKey: cacheKeyFor(niche, city, null), maxResults: ANON_RESULTS, enrichLevel: 0 },
+  });
+  await enqueue('search.run', { searchId: search.id });
+  return { ok: true, searchId: search.id };
 }
 
 export const msUntilTomorrow = (now = new Date()) => DAY_MS - (now.getTime() % DAY_MS);

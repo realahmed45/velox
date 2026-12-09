@@ -16,7 +16,7 @@ function lines(plan: Plan, previous?: Plan): string[] {
         ? `Everything in ${previous.name}, plus: ${newColumns.join(', ')}`
         : `Everything in ${previous.name}`,
     newExports.length ? `Export: ${newExports.join(', ')}` : plan.exports.length ? '' : 'No export',
-    plan.seats > 1 ? `${plan.seats} seats${plan.subWorkspaces ? ' and sub-workspaces' : ''}` : '1 seat',
+    plan.seats > 1 ? `${plan.seats} seats` : '1 seat',
   ].filter(Boolean);
 }
 

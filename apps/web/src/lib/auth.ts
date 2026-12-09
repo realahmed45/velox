@@ -4,6 +4,8 @@ import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
 import Resend from 'next-auth/providers/resend';
 import { PrismaAdapter } from '@auth/prisma-adapter';
+import { cookies } from 'next/headers';
+import { acceptInvites, onUserCreated } from '@velox/core/account';
 import { prisma } from '@velox/core/db';
 
 export const googleEnabled = Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET);
@@ -43,6 +45,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Resend({ apiKey: process.env.RESEND_API_KEY ?? 'not-set', from: FROM, sendVerificationRequest: sendMagicLink }),
     ...(googleEnabled ? [Google({ allowDangerousEmailAccountLinking: true })] : []),
   ],
+  events: {
+    // A new account: give it a referral code, note who invited it (cookie set by /r/<code>), join invites.
+    async createUser({ user }) {
+      if (!user.id) return;
+      let ref: string | null = null;
+      try {
+        ref = (await cookies()).get('vx_ref')?.value ?? null;
+      } catch {
+        /* no request cookies available */
+      }
+      await onUserCreated(user.id, ref).catch((err) => console.error('[auth] onUserCreated failed:', err?.message));
+    },
+    async signIn({ user }) {
+      if (user.id) await acceptInvites(user.id).catch(() => {});
+    },
+  },
   callbacks: {
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;

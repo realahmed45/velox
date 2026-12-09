@@ -16,6 +16,8 @@ async function main() {
     password: 'velox',
     port,
     persistent: true,
+    // UTF-8 like the hosted database, so business names in any language can be stored.
+    initdbFlags: ['--encoding=UTF8', '--locale=C'],
     onLog: () => {},
     onError: (e) => console.error(e),
   });

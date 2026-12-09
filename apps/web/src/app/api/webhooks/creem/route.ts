@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
+import { processWebhookEvent } from '@velox/core/billing';
+import { prisma } from '@velox/core/db';
 import { parseCreemEvent, storeWebhookEvent, verifyCreemSignature } from '@velox/core/creem';
 
 export const dynamic = 'force-dynamic';
 
-// Creem calls this for every billing event. Phase 1: check the signature and store the event once.
-// Phase 3 adds the plan changes that each event causes.
+// Creem calls this for every billing event: check the signature, store the event once, change the plan.
 export async function POST(req: Request) {
   const secret = process.env.CREEM_WEBHOOK_SECRET;
   if (!secret) return NextResponse.json({ error: 'webhook secret not configured' }, { status: 503 });
@@ -17,6 +18,20 @@ export async function POST(req: Request) {
   const event = parseCreemEvent(rawBody);
   if (!event) return NextResponse.json({ error: 'unreadable event' }, { status: 400 });
 
+  // A repeat delivery of an event we already handled changes nothing.
+  // A repeat of one whose handling failed earlier is handled again.
   const isNew = await storeWebhookEvent(event);
+  if (!isNew) {
+    const stored = await prisma.webhookEvent.findUnique({ where: { eventId: event.id } });
+    if (stored?.processedAt) return NextResponse.json({ received: true, duplicate: true });
+  }
+
+  try {
+    await processWebhookEvent(event);
+  } catch (err) {
+    // The error is saved with the event (see /admin). Answering 500 makes Creem deliver it again later.
+    console.error('[creem] handling failed:', err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: 'handling failed' }, { status: 500 });
+  }
   return NextResponse.json({ received: true, duplicate: !isNew });
 }
