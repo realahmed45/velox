@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getPublicLeads } from '@velox/core/leads';
+import { PLANS } from '@velox/core/config';
+const free = PLANS.free;
 import { LeadsTable } from '@/components/LeadsTable';
 import { SiteFooter, SiteHeader } from '@/components/SiteChrome';
 import { Card, CardContent } from '@/components/ui/basics';
@@ -47,7 +49,7 @@ export default async function LeadsPage({ params }: { params: Promise<{ slug: st
         </Card>
         <div className="rounded-lg border border-primary/30 bg-accent p-5">
           <p className="font-semibold">Get the full list of {data.niche} in {title(data.city)}</p>
-          <p className="mt-1 text-sm text-muted-foreground">Free account: 25 businesses per search, 3 searches a day. Paid plans add contact details and export.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Free account: {free.leadsPerSearch} businesses per search, {free.searchesPerDay} searches a day. Paid plans add contact details and export.</p>
           <Link href="/login" className={buttonVariants({}) + ' mt-4'}>
             Create a free account
           </Link>

@@ -15,7 +15,11 @@ function lines(plan: Plan, previous?: Plan): string[] {
       : newColumns.length
         ? `Everything in ${previous.name}, plus: ${newColumns.join(', ')}`
         : `Everything in ${previous.name}`,
-    newExports.length ? `Export: ${newExports.join(', ')}` : plan.exports.length ? '' : 'No export',
+    newExports.length
+      ? `Export: ${newExports.join(', ')}${plan.exportRowsPerMonth ? ` (${plan.exportRowsPerMonth} rows a month, unlocked columns)` : ''}`
+      : '',
+    ...plan.extras,
+    ...plan.soon.map((x) => `${x} (coming soon)`),
     plan.seats > 1 ? `${plan.seats} seats` : '1 seat',
   ].filter(Boolean);
 }

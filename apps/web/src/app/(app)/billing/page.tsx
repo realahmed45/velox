@@ -14,7 +14,7 @@ import { cancelPlan, openPortal, startCheckout } from './actions';
 export const metadata = { title: 'Billing' };
 const day = (d: Date | null) => d?.toISOString().slice(0, 10) ?? '';
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ plan?: string; status?: string; notice?: string; problem?: string }> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ plan?: string; status?: string; limit?: string; notice?: string; problem?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const [{ plan, usage }, refCode, referrals] = await Promise.all([
@@ -93,6 +93,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         </Card>
       </div>
 
+      {sp.limit === 'export' && plan.exportRowsPerMonth !== null && (
+        <p className="rounded-md bg-accent p-3 text-sm">
+          You have exported {plan.exportRowsPerMonth} rows this month, the limit on the {plan.name} plan. Starter exports without a limit and adds phone, email and WhatsApp.
+        </p>
+      )}
       {suggested && (
         <p className="rounded-md bg-accent p-3 text-sm">
           {suggested.name} lifts the limit you just reached: {usd(suggested.monthlyUsd)} a month.

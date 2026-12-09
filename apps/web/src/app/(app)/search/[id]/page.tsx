@@ -102,6 +102,7 @@ export default async function ResultsPage({ params, searchParams }: { params: Pr
                 return (
                   <a key={kind} href={`/api/exports/${id}?format=${kind}`} className={buttonVariants({ variant: kind === 'csv' ? 'default' : 'outline', size: 'sm' })}>
                     {label}
+                    {kind === 'csv' && plan.exportRowsPerMonth !== null && ` (${plan.exportRowsPerMonth} rows a month)`}
                   </a>
                 );
               }
@@ -151,7 +152,7 @@ export default async function ResultsPage({ params, searchParams }: { params: Pr
             </label>
             <Select name="website" label="Has website" value={sp.website} />
             {can('email') && <Select name="email" label="Has email" value={sp.email} />}
-            {can('whatsapp') && <Select name="whatsapp" label="Has WhatsApp" value={sp.whatsapp} />}
+            {can('whatsappButton') && <Select name="whatsapp" label="Has WhatsApp" value={sp.whatsapp} />}
             {can('runsMetaAds') && <Select name="ads" label="Runs Meta ads" value={sp.ads} />}
             <Button type="submit" size="sm" variant="secondary">
               Apply

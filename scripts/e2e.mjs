@@ -89,23 +89,28 @@ try {
   await page.waitForURL('**/search/c**');
   const resultsUrl = page.url();
   const searchId = resultsUrl.split('/').pop().split('?')[0];
-  await page.getByText('25 businesses').waitFor({ timeout: 30_000 });
-  if ((await page.locator('tbody tr').count()) !== 25) fail('a Free search does not show 25 rows');
+  await page.getByText('30 businesses').waitFor({ timeout: 30_000 });
+  if ((await page.locator('tbody tr').count()) !== 30) fail('a Free search does not show 30 rows');
   await page.getByRole('link', { name: 'Starter', exact: true }).first().waitFor();
   if ((await page.content()).includes('+000 555')) fail('a real phone number is in the Free results page');
-  const denied = await page.request.get(`${base}/api/exports/${searchId}?format=csv`);
-  if (denied.status() !== 403) fail(`CSV export on Free returned ${denied.status()}`);
+  const freeCsv = await page.request.get(`${base}/api/exports/${searchId}?format=csv`);
+  if (freeCsv.status() !== 200) fail(`CSV export on Free returned ${freeCsv.status()}`);
+  if ((await freeCsv.text()).includes('+000 555')) fail('a real phone number is in the Free CSV');
   await shot(page, 'results-free');
-  ok('Free search: 25 rows, contact columns blurred with the Starter label, CSV export refused (403)');
+  ok('Free search: 30 rows, contact columns blurred with the Starter label, CSV has no locked data');
 
   await search('plumbers', 'Leeds');
   await page.waitForURL('**/search/c**');
   await search('gyms', 'Doha');
   await page.waitForURL('**/search/c**');
+  await search('salons', 'Leeds');
+  await page.waitForURL('**/search/c**');
+  await search('bakeries', 'Doha');
+  await page.waitForURL('**/search/c**');
   await search('cafes', 'Lahore');
-  await page.getByText('You have used all 3 searches for today on the Free plan.').waitFor();
+  await page.getByText('You have used all 5 searches for today on the Free plan.').waitFor();
   await page.getByRole('link', { name: 'Upgrade to Starter' }).waitFor();
-  ok('the 4th search of the day shows the upgrade card naming Starter');
+  ok('the 6th search of the day shows the upgrade card naming Starter');
 
   // ── Billing: payment arrives through the Creem webhook ────────────────────────────────────────────
   await page.goto(`${base}/billing`);

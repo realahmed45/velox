@@ -4,8 +4,8 @@ services:
   - type: web
     name: velox
     runtime: node
-    buildCommand: npm ci --include=dev && npm run build:all
-    startCommand: npm run start:all
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: node server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION

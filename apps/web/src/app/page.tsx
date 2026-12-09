@@ -21,7 +21,7 @@ const FLAGS: Array<[string, string]> = [
 const FAQ: Array<[string, string]> = [
   ['Where does the data come from?', 'Business listings come from Google Maps. Emails, WhatsApp numbers, social links and website details are read from each business\'s own public website. We only collect public business information, never personal profiles.'],
   ['Are there credits?', 'No. Every plan is a flat price with a number of searches a day and leads a month. Nothing is charged per lead.'],
-  ['What do I get for free?', `${PLANS.free.searchesPerDay} searches a day with up to ${PLANS.free.leadsPerSearch} businesses each: name, category, rating, reviews, city and whether they have a website. Contact columns are shown blurred so you can see what paid plans add.`],
+  ['What do I get for free?', `${PLANS.free.searchesPerDay} searches a day with up to ${PLANS.free.leadsPerSearch} businesses each: name, category, rating, reviews, address, website and the sales flags (no website, runs ads, slow site, no SSL, no online booking, no WhatsApp button). Phone, email, WhatsApp number and social links are shown blurred so you can see what paid plans add.`],
   ['Can I cancel easily?', 'Yes. One click on the billing page, no email needed. You keep the plan until the end of the period you paid for.'],
   ['Can I use the leads for cold email?', 'VELOX does not send email. What you do with an export must follow the law where you and your prospects are, and our terms forbid spam.'],
   ['A business is listed and wants out. What now?', 'There is a "Remove my business" page. We hide the business within 48 hours.'],

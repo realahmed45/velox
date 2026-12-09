@@ -12,13 +12,14 @@ import http from 'node:http';
 import { inviteMember, onUserCreated, workspaceOverview } from '@velox/core/account';
 import { applyCreemEvent } from '@velox/core/billing';
 import { prisma } from '@velox/core/db';
+import { PLANS } from '@velox/core/config';
 import { enrichBusiness } from '@velox/core/enrich/business';
 import { createApiKey, getIntegration, pushToWebhook, revokeApiKey, saveWebhookUrl, userForApiKey } from '@velox/core/integrations';
 import { getLeads, getPublicLeads, toCsv } from '@velox/core/leads';
 import { spendToday } from '@velox/core/places';
 import { claimNextJob } from '@velox/core/queue';
 import { runSearch } from '@velox/core/search';
-import { getUsage, planOf, startAnonymousSearch, startSearch } from '@velox/core/usage';
+import { exportRowsLeft, getUsage, planOf, startAnonymousSearch, startSearch } from '@velox/core/usage';
 import { startFixtureSites } from './fixture-sites';
 
 const stamp = Date.now();
@@ -63,7 +64,7 @@ async function main() {
     return ran + (await drain(mine));
   };
 
-  // ── Free search: 25 results, contact columns locked ─────────────────────────────────────────────────
+  // ── Free search: 30 results, contact columns locked ─────────────────────────────────────────────────
   const free = await prisma.user.create({ data: { email: email('free') } });
   const before = await spendToday();
   const s1 = await startSearch(free.id, { niche, city: 'Dubai' });
@@ -71,20 +72,29 @@ async function main() {
   await track(s1.searchId);
   const search1 = await prisma.search.findUniqueOrThrow({ where: { id: s1.searchId } });
   assert.equal(search1.status, 'done');
-  assert.equal(search1.resultCount, 25);
+  assert.equal(search1.resultCount, 30);
   assert.equal(search1.fromCache, false);
   assert.equal((await spendToday()).requests - before.requests, 2);
-  assert.equal((await getUsage(free.id)).usage.leadsThisMonth, 25);
+  assert.equal((await getUsage(free.id)).usage.leadsThisMonth, 30);
   const freeView = await getLeads(s1.searchId, 'free');
-  assert.equal(freeView.rows.length, 25);
+  assert.equal(freeView.rows.length, 30);
   const real = await prisma.business.findFirstOrThrow({ where: { id: freeView.rows[0].id } });
   assert.equal(freeView.rows[0].cells.name, real.name);
   assert.notEqual(freeView.rows[0].cells.phone, real.phone);
   assert.ok(!JSON.stringify(freeView.rows).includes(real.phone!), 'a locked phone number leaked');
-  assert.ok(!JSON.stringify(freeView.rows).includes('/site/'), 'a locked website leaked');
+  assert.ok(!JSON.stringify(freeView.rows).includes('@sample'), 'a locked email leaked');
+  assert.equal(freeView.rows[0].cells.website, real.website);
+  assert.equal(freeView.rows[0].cells.runsMetaAds, 'Yes');
+  assert.equal(freeView.rows[0].cells.whatsappButton, 'Yes');
+  assert.equal(freeView.rows[1].cells.whatsappButton, 'No');
   assert.equal(freeView.columns.find((c) => c.key === 'phone')!.unlockPlan, 'starter');
-  assert.equal(await prisma.job.count({ where: { type: 'enrich.business', payload: { path: ['businessId'], equals: real.id } } }), 0);
-  step('Free search: 25 businesses from 2 Google requests, phone and website locked and never sent, no website checks');
+  assert.equal(await prisma.job.count({ where: { type: 'enrich.business', payload: { path: ['businessId'], equals: real.id } } }), 1);
+  const freeCsv = toCsv(freeView.columns, freeView.rows, { source: 'velox.click' });
+  assert.ok(!freeCsv.includes(real.phone!) && !freeCsv.includes('@sample') && freeCsv.includes('velox.click'));
+  assert.equal(await exportRowsLeft(free.id, PLANS.free), 50);
+  await prisma.export.create({ data: { userId: free.id, searchId: s1.searchId, format: 'csv', rowCount: 30 } });
+  assert.equal(await exportRowsLeft(free.id, PLANS.free), 20);
+  step('Free search: 30 businesses from 2 Google requests, sales flags shown, phone and email locked and never sent, CSV capped at 50 rows a month');
 
   // ── Starter: same query comes from the cache, sees contact data, websites get checked ───────────────
   const starter = await prisma.user.create({ data: { email: email('starter'), planId: 'starter', planStatus: 'active', billingCycleStart: new Date() } });
@@ -134,7 +144,7 @@ async function main() {
   const byRating = (await getLeads(s2.searchId, 'starter', { sort: 'rating', dir: 'desc' })).rows.map((r) => Number(r.cells.rating) || 0);
   assert.deepEqual(byRating, [...byRating].sort((a, b) => b - a));
   // A Free user cannot use a filter on a locked column to learn who has an email.
-  assert.equal((await getLeads(s1.searchId, 'free', { hasEmail: true })).rows.length, 25);
+  assert.equal((await getLeads(s1.searchId, 'free', { hasEmail: true })).rows.length, 30);
   step('filters (website, email, WhatsApp), sorting, and no filtering on locked columns');
 
   // Pro: tech stack and email checks unlocked.

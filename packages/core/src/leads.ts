@@ -45,6 +45,8 @@ const PLACEHOLDER: Partial<Record<Column, string>> = {
   siteSpeed: '00/100',
   techStack: 'WordPress, Analytics',
   siteIssues: 'Hidden issue',
+  whatsappButton: 'Yes',
+  booking: 'Yes',
   emailVerified: 'Can receive mail',
 };
 
@@ -76,6 +78,8 @@ export function cellValues(b: Row): Record<Column, string> {
     siteSpeed: e?.siteSpeedScore === null || e?.siteSpeedScore === undefined ? '' : `${e.siteSpeedScore}/100`,
     techStack: list(e?.techStack),
     siteIssues: list(e?.siteIssues),
+    whatsappButton: e?.enrichedAt && !e.siteError ? yesNo(Boolean(e.hasWhatsappButton || e.whatsappNumber)) : '',
+    booking: e?.enrichedAt && !e.siteError ? yesNo(((e.widgets as string[] | null) ?? []).some((w) => w.includes('(booking)'))) : '',
     emailVerified: !firstCheck ? '' : !firstCheck.mx ? 'Domain cannot receive mail' : firstCheck.role ? 'Can receive mail (shared inbox)' : 'Can receive mail',
   };
 }
@@ -87,7 +91,7 @@ function matches(b: Row, f: LeadFilters, plan: Plan): boolean {
   if (f.hasWebsite !== undefined && Boolean(b.website) !== f.hasWebsite) return false;
   // Filters on locked columns are ignored, so they cannot be used to guess hidden values.
   if (f.runsAds !== undefined && can('runsMetaAds') && Boolean(e?.runsMetaAds) !== f.runsAds) return false;
-  if (f.hasWhatsapp !== undefined && can('whatsapp') && Boolean(e?.whatsappNumber || e?.hasWhatsappButton) !== f.hasWhatsapp) return false;
+  if (f.hasWhatsapp !== undefined && can('whatsappButton') && Boolean(e?.whatsappNumber || e?.hasWhatsappButton) !== f.hasWhatsapp) return false;
   if (f.hasEmail !== undefined && can('email') && emailsOf(e).length > 0 !== f.hasEmail) return false;
   return true;
 }

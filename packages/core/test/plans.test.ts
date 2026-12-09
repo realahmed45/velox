@@ -11,13 +11,18 @@ test('plan numbers match the briefing', () => {
   assert.deepEqual(
     PLAN_LADDER.map((id) => [PLANS[id].monthlyUsd, PLANS[id].searchesPerDay, PLANS[id].leadsPerMonth, PLANS[id].seats]),
     [
-      [0, 3, 75, 1],
-      [8, 15, 750, 1],
-      [20, 100, 5000, 2],
-      [40, 500, 20000, 5],
+      [0, 5, 150, 1],
+      [8, 50, 3000, 1],
+      [20, 200, 15000, 2],
+      [40, 1000, 60000, 5],
     ],
   );
-  assert.equal(PLANS.free.leadsPerSearch, 25);
+  assert.equal(PLANS.free.leadsPerSearch, 30);
+  assert.equal(PLANS.free.exportRowsPerMonth, 50);
+  for (const c of ['phone', 'email', 'whatsapp', 'socialLinks'] as const) {
+    assert.ok(!PLANS.free.columns.includes(c) && PLANS.starter.columns.includes(c));
+  }
+  assert.equal(PLANS.ltd.leadsPerMonth, PLANS.starter.leadsPerMonth);
   assert.equal(PLANS.ltd.oneTimeUsd, 59);
   assert.deepEqual(PLANS.ltd.columns, PLANS.starter.columns);
   assert.equal(annualUsd(PLANS.starter), 80);
@@ -33,25 +38,26 @@ test('every plan on the ladder has at least what the plan below has', () => {
   }
 });
 
-test('Free: three searches a day, the fourth is blocked and points to Starter', () => {
-  assert.deepEqual(decide(PLANS.free, { ...none, searchesToday: 2 }, 'search'), { ok: true });
-  const fourth = decide(PLANS.free, { ...none, searchesToday: 3 }, 'search');
+test('Free: five searches a day, the sixth is blocked and points to Starter', () => {
+  assert.deepEqual(decide(PLANS.free, { ...none, searchesToday: 4 }, 'search'), { ok: true });
+  const fourth = decide(PLANS.free, { ...none, searchesToday: 5 }, 'search');
   assert.equal(fourth.ok, false);
   assert.equal(!fourth.ok && fourth.reason, 'searches_per_day');
   assert.equal(!fourth.ok && fourth.upgradeTo, 'starter');
 });
 
 test('the monthly lead cap blocks searches and names the next plan', () => {
-  const d = decide(PLANS.starter, { searchesToday: 0, leadsThisMonth: 750 }, 'search');
+  const d = decide(PLANS.starter, { searchesToday: 0, leadsThisMonth: 3000 }, 'search');
   assert.equal(!d.ok && d.reason, 'leads_per_month');
   assert.equal(!d.ok && d.upgradeTo, 'pro');
-  const top = decide(PLANS.agency, { searchesToday: 500, leadsThisMonth: 0 }, 'search');
+  const top = decide(PLANS.agency, { searchesToday: 1000, leadsThisMonth: 0 }, 'search');
   assert.equal(!top.ok && top.upgradeTo, null);
 });
 
 test('features outside the plan are blocked with the cheapest plan that has them', () => {
-  const csv = decide(PLANS.free, none, 'export:csv');
-  assert.equal(!csv.ok && csv.upgradeTo, 'starter');
+  assert.equal(decide(PLANS.free, none, 'export:csv').ok, true);
+  const sheets = decide(PLANS.free, none, 'export:sheets');
+  assert.equal(!sheets.ok && sheets.upgradeTo, 'starter');
   const ghl = decide(PLANS.ltd, none, 'export:ghl');
   assert.equal(!ghl.ok && ghl.upgradeTo, 'pro');
   const api = decide(PLANS.pro, none, 'export:api');
@@ -60,7 +66,8 @@ test('features outside the plan are blocked with the cheapest plan that has them
   assert.equal(decide(PLANS.starter, none, 'column:phone').ok, true);
   assert.equal(decide(PLANS.starter, none, 'column:techStack').ok, false);
   assert.equal(decide(PLANS.starter, none, 'enrich:ads').ok, true);
-  assert.equal(decide(PLANS.starter, none, 'enrich:verify').ok, false);
+  assert.equal(decide(PLANS.starter, none, 'enrich:verify').ok, true);
+  assert.equal(decide(PLANS.free, none, 'enrich:verify').ok, false);
 });
 
 test('a cancelled plan keeps working until the paid period ends, then becomes Free', () => {

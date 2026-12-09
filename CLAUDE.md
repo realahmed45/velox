@@ -28,11 +28,11 @@ A user types a **niche + city** ("dentists in Dubai", "plumbers in Manchester") 
 
 | Plan | Price | Searches/day | Leads/month | Columns unlocked | Export | Enrichment | Seats |
 |---|---|---|---|---|---|---|---|
-| **Free** | $0 | 3 | 75 (25 per search) | name, category, rating, reviews, city, has website | None (copy disabled) | Basic flags only | 1 |
-| **Starter** | $8/mo | 15 | 750 | + phone, website URL, address, email, WhatsApp number, social links | CSV, Google Sheets | + runs Meta ads, site speed | 1 |
-| **Pro** | $20/mo | 100 | 5,000 | all columns | + GHL webhook, Zapier/Make webhook | all enrichment + tech stack | 2 |
-| **Agency** | $40/mo | unlimited (fair use 500/day) | 20,000 | all columns | all + white-label CSV (no VELOX branding), API key | all | 5 + sub-workspaces |
-| **Lifetime deal** (AppSumo launch) | $59 one-time | = Starter limits | 750/mo | Starter columns | CSV, Sheets | Starter enrichment | 1 |
+| **Free** | $0 | 5 | 150 (30 per search) | name, category, rating, reviews, address, website URL, has website, all sales flags (no website, runs ads, slow site, no SSL, no booking, no WhatsApp button). Locked: phone, email, WhatsApp number, social links | CSV of unlocked columns, 50 rows/month, watermarked | Basic flags + website check | 1 |
+| **Starter** | $8/mo | 50 | 3,000 | + phone, email, WhatsApp number, social links | CSV, Google Sheets (watermarked) | website crawl, Meta ads check, site speed, MX-verified emails | 1 |
+| **Pro** | $20/mo | 200 | 15,000 | all columns incl. decision-maker names (not built) | + GoHighLevel, HubSpot (not built), Zapier/Make webhooks; saved searches + weekly new-business alerts (not built) | everything + tech stack, new-business flag (not built) | 2 |
+| **Agency** | $40/mo | unlimited (fair use 1,000/day) | 60,000 | all columns | all + API key, white-label exports (no watermark); client reports, priority data refresh (not built) | all | 5 + sub-workspaces (not built) |
+| **Lifetime deal** (AppSumo launch) | $59 one-time | = Starter limits | 3,000/mo | Starter columns | CSV, Sheets | Starter enrichment | 1 |
 
 Rules:
 - Annual billing at 2 months free (configurable).

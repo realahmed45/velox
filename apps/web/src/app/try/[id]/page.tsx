@@ -2,11 +2,14 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@velox/core/db';
 import { getLeads } from '@velox/core/leads';
+import { PLANS } from '@velox/core/config';
 import { AutoRefresh } from '@/components/AutoRefresh';
 import { LeadsTable } from '@/components/LeadsTable';
 import { SiteFooter, SiteHeader } from '@/components/SiteChrome';
 import { Card, CardContent } from '@/components/ui/basics';
 import { buttonVariants } from '@/components/ui/button';
+
+const free = PLANS.free;
 
 export const metadata = { title: 'Preview', robots: { index: false } };
 
@@ -40,7 +43,7 @@ export default async function TryPage({ params }: { params: Promise<{ id: string
         )}
         <div className="rounded-lg border border-primary/30 bg-accent p-5">
           <p className="font-semibold">Want the full list?</p>
-          <p className="mt-1 text-sm text-muted-foreground">A free account gives you 25 businesses per search and 3 searches a day. No card needed.</p>
+          <p className="mt-1 text-sm text-muted-foreground">A free account gives you {free.leadsPerSearch} businesses per search and {free.searchesPerDay} searches a day. No card needed.</p>
           <Link href="/login" className={buttonVariants({}) + ' mt-4'}>
             Create a free account
           </Link>

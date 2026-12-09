@@ -10,18 +10,20 @@ export const COLUMNS = [
   'rating',
   'reviewCount',
   'city',
-  'hasWebsite',
-  'phone',
-  'website',
   'address',
+  'hasWebsite',
+  'website',
+  'phone',
   'email',
   'whatsapp',
   'socialLinks',
   'runsMetaAds',
   'siteSpeed',
-  'techStack',
   'siteIssues',
+  'whatsappButton',
+  'booking',
   'emailVerified',
+  'techStack',
 ] as const;
 export type Column = (typeof COLUMNS)[number];
 
@@ -42,6 +44,8 @@ export const COLUMN_LABELS: Record<Column, string> = {
   siteSpeed: 'Site speed',
   techStack: 'Tech stack',
   siteIssues: 'Site issues',
+  whatsappButton: 'WhatsApp button',
+  booking: 'Online booking',
   emailVerified: 'Email checked',
 };
 
@@ -63,6 +67,12 @@ export interface Plan {
   columns: readonly Column[];
   exports: readonly ExportKind[];
   enrichment: readonly EnrichKind[];
+  /** Rows a plan may export in a calendar month. null means no cap. */
+  exportRowsPerMonth: number | null;
+  /** Other things the plan includes that are built, for the pricing table. */
+  extras: readonly string[];
+  /** Promised for this plan but not built yet. The pricing table marks these "coming soon". */
+  soon: readonly string[];
   seats: number;
   subWorkspaces: boolean;
   /** Position on the upgrade ladder. A higher rank never has less than a lower one. */
@@ -74,30 +84,39 @@ export interface Plan {
 /** Annual billing: pay for 12 months minus this many. */
 export const ANNUAL_MONTHS_FREE = 2;
 
-const FREE_COLUMNS: Column[] = ['name', 'category', 'rating', 'reviewCount', 'city', 'hasWebsite'];
-const STARTER_COLUMNS: Column[] = [
-  ...FREE_COLUMNS,
-  'phone',
-  'website',
+// Free shows the listing and every sales flag; contact details stay locked.
+const FREE_COLUMNS: Column[] = [
+  'name',
+  'category',
+  'rating',
+  'reviewCount',
+  'city',
   'address',
-  'email',
-  'whatsapp',
-  'socialLinks',
+  'hasWebsite',
+  'website',
   'runsMetaAds',
   'siteSpeed',
+  'siteIssues',
+  'whatsappButton',
+  'booking',
 ];
+const STARTER_COLUMNS: Column[] = [...FREE_COLUMNS, 'phone', 'email', 'whatsapp', 'socialLinks', 'emailVerified'];
+const STARTER_EXTRAS = ['Emails checked: can the domain receive mail'];
 
 export const PLANS: Record<PlanId, Plan> = {
   free: {
     id: 'free',
     name: 'Free',
     monthlyUsd: 0,
-    searchesPerDay: 3,
-    leadsPerMonth: 75,
-    leadsPerSearch: 25,
+    searchesPerDay: 5,
+    leadsPerMonth: 150,
+    leadsPerSearch: 30,
     columns: FREE_COLUMNS,
-    exports: [],
-    enrichment: ['basic'],
+    exports: ['csv'],
+    exportRowsPerMonth: 50,
+    extras: [],
+    soon: [],
+    enrichment: ['basic', 'site', 'ads'],
     seats: 1,
     subWorkspaces: false,
     rank: 0,
@@ -107,12 +126,15 @@ export const PLANS: Record<PlanId, Plan> = {
     id: 'starter',
     name: 'Starter',
     monthlyUsd: 8,
-    searchesPerDay: 15,
-    leadsPerMonth: 750,
+    searchesPerDay: 50,
+    leadsPerMonth: 3000,
     leadsPerSearch: 60,
     columns: STARTER_COLUMNS,
     exports: ['csv', 'sheets'],
-    enrichment: ['basic', 'site', 'ads'],
+    exportRowsPerMonth: null,
+    extras: STARTER_EXTRAS,
+    soon: [],
+    enrichment: ['basic', 'site', 'ads', 'verify'],
     seats: 1,
     subWorkspaces: false,
     rank: 1,
@@ -123,12 +145,15 @@ export const PLANS: Record<PlanId, Plan> = {
     name: 'Lifetime deal',
     monthlyUsd: 0,
     oneTimeUsd: 59,
-    searchesPerDay: 15,
-    leadsPerMonth: 750,
+    searchesPerDay: 50,
+    leadsPerMonth: 3000,
     leadsPerSearch: 60,
     columns: STARTER_COLUMNS,
     exports: ['csv', 'sheets'],
-    enrichment: ['basic', 'site', 'ads'],
+    exportRowsPerMonth: null,
+    extras: STARTER_EXTRAS,
+    soon: [],
+    enrichment: ['basic', 'site', 'ads', 'verify'],
     seats: 1,
     subWorkspaces: false,
     rank: 1,
@@ -138,11 +163,14 @@ export const PLANS: Record<PlanId, Plan> = {
     id: 'pro',
     name: 'Pro',
     monthlyUsd: 20,
-    searchesPerDay: 100,
-    leadsPerMonth: 5000,
+    searchesPerDay: 200,
+    leadsPerMonth: 15000,
     leadsPerSearch: 60,
     columns: COLUMNS,
     exports: ['csv', 'sheets', 'ghl', 'webhook'],
+    exportRowsPerMonth: null,
+    extras: [],
+    soon: ['Decision-maker names', 'HubSpot', 'Saved searches with weekly new-business alerts', 'New-business flag'],
     enrichment: ['basic', 'site', 'ads', 'verify', 'tech'],
     seats: 2,
     subWorkspaces: false,
@@ -153,12 +181,15 @@ export const PLANS: Record<PlanId, Plan> = {
     id: 'agency',
     name: 'Agency',
     monthlyUsd: 40,
-    searchesPerDay: 500,
-    searchesLabel: 'Unlimited (fair use 500 a day)',
-    leadsPerMonth: 20000,
+    searchesPerDay: 1000,
+    searchesLabel: 'Unlimited (fair use 1,000 a day)',
+    leadsPerMonth: 60000,
     leadsPerSearch: 60,
     columns: COLUMNS,
     exports: ['csv', 'sheets', 'ghl', 'webhook', 'whitelabel', 'api'],
+    exportRowsPerMonth: null,
+    extras: ['White-label exports with your own name'],
+    soon: ['Client reports', 'Sub-workspaces', 'Priority data refresh'],
     enrichment: ['basic', 'site', 'ads', 'verify', 'tech'],
     seats: 5,
     subWorkspaces: true,

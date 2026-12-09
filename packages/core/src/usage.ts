@@ -125,6 +125,14 @@ function rolled(counter: UsageCounter | null, user: PlanUser, now: Date) {
   };
 }
 
+/** Rows this user may still export this calendar month. null means the plan has no cap. */
+export async function exportRowsLeft(userId: string, plan: Plan, now = new Date()): Promise<number | null> {
+  if (plan.exportRowsPerMonth === null) return null;
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const used = await prisma.export.aggregate({ where: { userId, createdAt: { gte: monthStart } }, _sum: { rowCount: true } });
+  return Math.max(0, plan.exportRowsPerMonth - (used._sum.rowCount ?? 0));
+}
+
 /** How deep website checks go on a plan: 0 listing only, 1 website and ads, 2 also email checks. */
 export const enrichLevelOf = (plan: Plan) => (plan.enrichment.includes('verify') ? 2 : plan.enrichment.includes('site') ? 1 : 0);
 

@@ -23,6 +23,8 @@ Different from CLAUDE.md, on purpose:
 - Site speed is a rough score from the server's response time, not a full page-load test.
 - Referral rewards are recorded and listed in /admin; the free month itself is given by hand.
 - Sub-workspaces are not built. Workspaces have members, seats and white-label branding.
+- In the plan list but not built yet (the pricing table marks them "coming soon"): decision-maker names,
+  HubSpot, saved searches with weekly alerts, new-business flag, client reports, priority data refresh.
 - Creem spells the event `subscription.canceled` (one L); the code follows Creem.
 
 ## What is where
@@ -43,10 +45,13 @@ Different from CLAUDE.md, on purpose:
 ## Go live
 
 1. **Database.** Create a Postgres database at Neon or Supabase and copy its connection string.
-2. **Host.** One Render web service from this repository:
-   - Build: `npm ci --include=dev && npm run build:all` (this also creates or updates the database tables)
-   - Start: `npm run start:all` (website and worker together)
-   - Health check path: `/api/health`
+2. **Host.** Render runs the worker (and a copy of the website); Vercel serves velox.click. Both need the
+   same settings from step 3, because both read the same database.
+   - Render web service: build `npm install --include=dev && npm run build`, start `node server.js`
+     (updates the database tables, then starts website and worker), health check path `/api/health`.
+   - Vercel: import the repository and leave the root directory as the repository root.
+     [vercel.json](vercel.json) sets the framework, build command and output folder.
+   - Running only on Render also works: point the domain at Render and skip Vercel.
 3. **Settings.** Add the names from [.env.example](.env.example) under Environment. `npm run gen-secrets`
    prints values for `AUTH_SECRET` and `ENCRYPTION_KEY`.
 4. **Resend.** Verify the velox.click domain, create an API key. Without it nobody can sign in.

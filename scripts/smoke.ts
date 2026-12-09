@@ -20,19 +20,19 @@ async function main() {
   assert.equal(user.planStatus, 'free');
   step('a new user starts on the Free plan');
 
-  // Three searches pass, the fourth is blocked.
+  // Three searches pass, the sixth is blocked.
   const day1 = new Date('2026-12-09T09:00:00Z');
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 5; i++) {
     const r = await startSearch(user.id, { niche: 'dentists', city: 'Dubai' }, day1);
     assert.equal(r.ok, true, `search ${i} should pass`);
   }
-  const fourth = await startSearch(user.id, { niche: 'dentists', city: 'Dubai' }, day1);
-  assert.equal(fourth.ok, false);
-  assert.equal(!fourth.ok && fourth.reason, 'searches_per_day');
-  assert.equal(!fourth.ok && fourth.upgradeTo, 'starter');
+  const sixth = await startSearch(user.id, { niche: 'dentists', city: 'Dubai' }, day1);
+  assert.equal(sixth.ok, false);
+  assert.equal(!sixth.ok && sixth.reason, 'searches_per_day');
+  assert.equal(!sixth.ok && sixth.upgradeTo, 'starter');
   assert.equal((await enforcePlan(user.id, 'search', day1)).ok, false);
-  assert.equal(await prisma.search.count({ where: { userId: user.id } }), 3);
-  step('Free: 3 searches pass, enforcePlan blocks the 4th and names Starter');
+  assert.equal(await prisma.search.count({ where: { userId: user.id } }), 5);
+  step('Free: 5 searches pass, enforcePlan blocks the 6th and names Starter');
 
   // The next day the count starts again.
   const day2 = new Date('2026-12-10T00:05:00Z');
@@ -41,31 +41,32 @@ async function main() {
   step('the daily count resets the next day');
 
   // The monthly lead cap.
-  await countLeads(user.id, 75, day2);
+  await countLeads(user.id, 150, day2);
   const capped = await startSearch(user.id, { niche: 'gyms', city: 'Leeds' }, day2);
   assert.equal(!capped.ok && capped.reason, 'leads_per_month');
   assert.equal((await getUsage(user.id, new Date('2027-01-01T00:01:00Z'))).usage.leadsThisMonth, 0);
-  step('75 leads in a month blocks further searches; the count resets next month');
+  step('150 leads in a month blocks further searches; the count resets next month');
 
-  // Ten requests at the same moment: still only three get through.
+  // Ten requests at the same moment: still only five get through.
   const racer = await prisma.user.create({ data: { email: email('race') } });
   const results = await Promise.all(
     Array.from({ length: 10 }, () => startSearch(racer.id, { niche: 'cafes', city: 'Lahore' }, day1).catch(() => ({ ok: false }))),
   );
-  assert.equal(results.filter((r) => r.ok).length, 3);
-  assert.equal(await prisma.search.count({ where: { userId: racer.id } }), 3);
-  step('10 searches sent at once: exactly 3 pass');
+  assert.equal(results.filter((r) => r.ok).length, 5);
+  assert.equal(await prisma.search.count({ where: { userId: racer.id } }), 5);
+  step('10 searches sent at once: exactly 5 pass');
 
   // A paid plan gets its own limits.
   const starter = await prisma.user.create({
     data: { email: email('starter'), planId: 'starter', planStatus: 'active', billingCycleStart: day1 },
   });
-  for (let i = 0; i < 15; i++) assert.equal((await startSearch(starter.id, { niche: 'spas', city: 'Doha' }, day1)).ok, true);
-  const sixteenth = await startSearch(starter.id, { niche: 'spas', city: 'Doha' }, day1);
-  assert.equal(!sixteenth.ok && sixteenth.upgradeTo, 'pro');
-  assert.equal((await enforcePlan(starter.id, 'export:csv', day1)).ok, true);
-  assert.equal((await enforcePlan(user.id, 'export:csv', day1)).ok, false);
-  step('Starter: 15 searches pass, the 16th names Pro; CSV export allowed on Starter, not on Free');
+  for (let i = 0; i < 50; i++) assert.equal((await startSearch(starter.id, { niche: 'spas', city: 'Doha' }, day1)).ok, true);
+  const next = await startSearch(starter.id, { niche: 'spas', city: 'Doha' }, day1);
+  assert.equal(!next.ok && next.upgradeTo, 'pro');
+  assert.equal((await enforcePlan(starter.id, 'export:sheets', day1)).ok, true);
+  assert.equal((await enforcePlan(user.id, 'export:sheets', day1)).ok, false);
+  assert.equal((await enforcePlan(user.id, 'export:csv', day1)).ok, true);
+  step('Starter: 50 searches pass, the 51st names Pro; Sheets export on Starter only, CSV on every plan');
 
   // Bad input is refused and not counted.
   await assert.rejects(() => startSearch(starter.id, { niche: 'x', city: 'Doha' }, day2));
