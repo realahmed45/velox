@@ -16,3 +16,6 @@ next-env.d.ts
 npm-debug.log*
 tmp-smoke
 .playwright
+
+# local Postgres data (npm run dev:db)
+.devdb

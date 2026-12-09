@@ -1,15 +1,13 @@
-import { connectDb } from '@velox/core/db';
 import { NextResponse } from 'next/server';
+import { prisma } from '@velox/core/db';
 
 export const dynamic = 'force-dynamic';
 
-// Render health check: the web service is healthy when it can reach MongoDB.
 export async function GET() {
   try {
-    const mongoose = await connectDb();
-    await mongoose.connection.db?.admin().ping();
+    await prisma.$queryRaw`SELECT 1`;
     return NextResponse.json({ ok: true });
   } catch {
-    return NextResponse.json({ ok: false }, { status: 503 });
+    return NextResponse.json({ ok: false, error: 'database unreachable' }, { status: 503 });
   }
 }

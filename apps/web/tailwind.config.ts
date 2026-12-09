@@ -1,23 +1,28 @@
 import type { Config } from 'tailwindcss';
 
-// VELOX brand: charcoal + gold, sharp edges (no rounded corners anywhere).
+// shadcn/ui colour tokens. The values are CSS variables in src/app/globals.css.
 const config: Config = {
-  content: ['./src/**/*.{ts,tsx,mdx}', './content/**/*.mdx'],
+  content: ['./src/**/*.{ts,tsx}'],
   theme: {
-    borderRadius: { none: '0', DEFAULT: '0', sm: '0', md: '0', lg: '0', xl: '0', '2xl': '0', '3xl': '0', full: '9999px' },
+    container: { center: true, padding: '1.25rem', screens: { '2xl': '1200px' } },
     extend: {
       colors: {
-        ink: { DEFAULT: '#0e0e10', 900: '#0e0e10', 800: '#151518', 700: '#1c1c21', 600: '#26262c', 500: '#34343c' },
-        gold: { DEFAULT: '#c5a358', light: '#e2cc8f', dark: '#9a7c3a' },
-        bone: { DEFAULT: '#f3efe6', muted: '#a8a397', dim: '#77736a' },
-        ok: '#5fae7a',
-        warn: '#d9a441',
-        bad: '#d9604c',
+        border: 'hsl(var(--border))',
+        input: 'hsl(var(--input))',
+        ring: 'hsl(var(--ring))',
+        background: 'hsl(var(--background))',
+        foreground: 'hsl(var(--foreground))',
+        primary: { DEFAULT: 'hsl(var(--primary))', foreground: 'hsl(var(--primary-foreground))' },
+        secondary: { DEFAULT: 'hsl(var(--secondary))', foreground: 'hsl(var(--secondary-foreground))' },
+        muted: { DEFAULT: 'hsl(var(--muted))', foreground: 'hsl(var(--muted-foreground))' },
+        accent: { DEFAULT: 'hsl(var(--accent))', foreground: 'hsl(var(--accent-foreground))' },
+        destructive: { DEFAULT: 'hsl(var(--destructive))', foreground: 'hsl(var(--destructive-foreground))' },
+        card: { DEFAULT: 'hsl(var(--card))', foreground: 'hsl(var(--card-foreground))' },
       },
-      fontFamily: { sans: ['var(--font-inter)', 'system-ui', 'sans-serif'] },
-      maxWidth: { site: '72rem' },
+      borderRadius: { lg: 'var(--radius)', md: 'calc(var(--radius) - 2px)', sm: 'calc(var(--radius) - 4px)' },
     },
   },
   plugins: [],
 };
+
 export default config;

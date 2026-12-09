@@ -1,6 +1,6 @@
 {
   "name": "velox",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -13,30 +13,33 @@
     "dev": "concurrently -n web,worker -c yellow,cyan \"npm run dev -w @velox/web\" \"npm run dev -w @velox/worker\"",
     "dev:web": "npm run dev -w @velox/web",
     "dev:worker": "npm run dev -w @velox/worker",
-    "build": "npm run build -w @velox/web",
+    "dev:db": "tsx scripts/dev-db.ts",
+    "db:generate": "prisma generate --schema packages/core/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema packages/core/prisma/schema.prisma",
+    "db:deploy": "prisma migrate deploy --schema packages/core/prisma/schema.prisma",
+    "postinstall": "prisma generate --schema packages/core/prisma/schema.prisma",
+    "build": "npm run db:generate && npm run build -w @velox/web",
+    "build:all": "npm run db:deploy && npm run build",
     "start:web": "npm run start -w @velox/web",
     "start:worker": "npm run start -w @velox/worker",
     "start:all": "node scripts/start-all.mjs",
-    "build:all": "npm run build && npx playwright install chromium --only-shell",
     "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p apps/worker && tsc --noEmit -p apps/web",
     "format": "prettier --write \"**/*.{ts,tsx,md,json,css}\"",
-    "hash-password": "tsx scripts/hash-password.ts",
     "gen-secrets": "tsx scripts/gen-secrets.ts",
     "test": "tsx --test packages/core/test/*.test.ts",
-    "smoke": "tsx scripts/smoke.ts",
-    "dev:db": "tsx scripts/dev-db.ts",
-    "import-data": "tsx scripts/import-data.ts",
-    "research": "tsx scripts/research.ts",
-    "drafts": "tsx scripts/drafts.ts",
-    "peek": "tsx scripts/peek-site.ts",
-    "reset-research": "tsx scripts/reset-research.ts"
+    "smoke": "tsx scripts/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "concurrently": "^9.1.0",
-    "mongodb-memory-server": "^10.1.2",
+    "embedded-postgres": "17.12.0-beta.19",
+    "playwright": "^1.65.2",
     "prettier": "^3.4.0",
+    "prisma": "^6.19.3",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3"
   }
 }

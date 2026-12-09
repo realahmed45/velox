@@ -1,21 +1,19 @@
-// Pure process.env helpers (safe to bundle anywhere). The .env file loader lives in loadEnv.ts.
-export function env(name: string, fallback = ''): string {
-  const v = process.env[name];
-  return v === undefined || v === '' ? fallback : v.trim();
-}
-
 export function requireEnv(name: string): string {
-  const v = env(name);
-  if (!v) throw new Error(`Missing required environment variable: ${name}`);
-  return v;
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing environment variable ${name}. See .env.example.`);
+  return value;
 }
 
-export function envNumber(name: string, fallback: number): number {
-  const v = Number(env(name));
-  return Number.isFinite(v) && env(name) !== '' ? v : fallback;
+export function optionalEnv(name: string): string | undefined {
+  return process.env[name] || undefined;
 }
 
-export const appUrl = () => env('APP_URL', 'http://localhost:3000').replace(/\/+$/, '');
-export const adminEmail = () => env('ADMIN_EMAIL');
-export const adminTimezone = () => env('ADMIN_TIMEZONE', 'Asia/Karachi');
-export const isMock = () => env('SCAN_MOCK') === '1';
+/** The owner's addresses (ADMIN_EMAIL, comma separated). Only they can open /admin. */
+export function isAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const admins = (process.env.ADMIN_EMAIL ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return admins.includes(email.toLowerCase());
+}

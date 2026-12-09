@@ -1,90 +1,89 @@
-import { Job, type JobDoc } from './models';
+// Job queue kept in Postgres (the "Job" table). A worker claims one job at a time with a row lock
+// (FOR UPDATE SKIP LOCKED), so two workers never run the same job. No Redis.
+import type { Prisma } from '@prisma/client';
+import { prisma } from './db';
 
-// Job types by phase. 1: test job, price-data import. 2: research. 3: email drafts, PDF estimate. 4: sending, inbox, report.
-export type JobType =
-  | 'test.echo'
-  | 'data.import'
-  | 'leads.find'
-  | 'research.agency'
-  | 'autopilot.tick'
-  | 'writer.draft'
-  | 'estimate.pdf'
-  | 'outreach.queue'
-  | 'outreach.send'
-  | 'outreach.followups'
-  | 'inbox.poll'
-  | 'report.daily';
+export type JobType = 'test.echo' | 'search.run';
 
-const STALE_LOCK_MS = 10 * 60 * 1000;
+export interface ClaimedJob {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  attempts: number;
+  maxTries: number;
+}
+
+type Db = Prisma.TransactionClient | typeof prisma;
 
 export async function enqueue(
   type: JobType,
   payload: Record<string, unknown> = {},
-  opts: { runAt?: Date; unique?: boolean; maxAttempts?: number } = {},
-): Promise<JobDoc | null> {
-  if (opts.unique) {
-    // Skip if an identical job is already waiting or running (used for recurring + button jobs).
-    const existing = await Job.findOne({ type, status: { $in: ['pending', 'running'] }, payload }).lean();
-    if (existing) return existing as JobDoc;
-  }
-  const job = await Job.create({ type, payload, runAt: opts.runAt ?? new Date(), maxAttempts: opts.maxAttempts ?? 3 });
-  return job.toObject() as JobDoc;
+  opts: { runAt?: Date; maxTries?: number } = {},
+  db: Db = prisma,
+) {
+  return db.job.create({
+    data: { type, payload: payload as Prisma.InputJsonObject, runAt: opts.runAt, maxTries: opts.maxTries },
+  });
 }
 
-/** Atomically locks one due job. */
-export async function claimNextJob(workerId: string): Promise<JobDoc | null> {
-  return (await Job.findOneAndUpdate(
-    { status: 'pending', runAt: { $lte: new Date() } },
-    { $set: { status: 'running', lockedAt: new Date(), lockedBy: workerId }, $inc: { attempts: 1 } },
-    { sort: { runAt: 1 }, new: true },
-  ).lean()) as JobDoc | null;
+/** Takes the oldest job that is due and marks it running. Returns null when there is nothing to do. */
+export async function claimNextJob(): Promise<ClaimedJob | null> {
+  const rows = await prisma.$queryRaw<ClaimedJob[]>`
+    UPDATE "Job"
+    SET status = 'running', "lockedAt" = now(), attempts = attempts + 1
+    WHERE id = (
+      SELECT id FROM "Job"
+      WHERE status = 'pending' AND "runAt" <= now()
+      ORDER BY "runAt"
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id, type, payload, attempts, "maxTries"`;
+  return rows[0] ?? null;
 }
 
-export async function heartbeat(jobId: unknown): Promise<void> {
-  await Job.updateOne({ _id: jobId, status: 'running' }, { $set: { lockedAt: new Date() } });
+export async function completeJob(id: string, result?: unknown) {
+  await prisma.job.update({
+    where: { id },
+    data: {
+      status: 'done',
+      doneAt: new Date(),
+      lockedAt: null,
+      lastError: null,
+      result: result === undefined ? undefined : (JSON.parse(JSON.stringify(result)) as Prisma.InputJsonValue),
+    },
+  });
 }
 
-export async function setJobProgress(jobId: unknown, progress: string): Promise<void> {
-  await Job.updateOne({ _id: jobId }, { $set: { progress, lockedAt: new Date() } });
+/** Retries later (30 s, 1 min, 2 min, ...) until the job has used all its tries, then marks it failed. */
+export async function failJob(job: ClaimedJob, err: unknown) {
+  const lastError = (err instanceof Error ? err.message : String(err)).slice(0, 2000);
+  const giveUp = job.attempts >= job.maxTries;
+  await prisma.job.update({
+    where: { id: job.id },
+    data: giveUp
+      ? { status: 'failed', lockedAt: null, lastError, doneAt: new Date() }
+      : {
+          status: 'pending',
+          lockedAt: null,
+          lastError,
+          runAt: new Date(Date.now() + 30_000 * 2 ** (job.attempts - 1)),
+        },
+  });
 }
 
-export async function completeJob(jobId: unknown, result?: unknown): Promise<void> {
-  await Job.updateOne({ _id: jobId }, { $set: { status: 'done', finishedAt: new Date(), result: result ?? null } });
+/** A job still marked running after 10 minutes belonged to a worker that died. Put it back. */
+export async function unlockStaleJobs(olderThanMs = 10 * 60_000): Promise<number> {
+  const { count } = await prisma.job.updateMany({
+    where: { status: 'running', lockedAt: { lt: new Date(Date.now() - olderThanMs) } },
+    data: { status: 'pending', lockedAt: null },
+  });
+  return count;
 }
 
-export async function failJob(job: JobDoc, err: unknown): Promise<void> {
-  const message = err instanceof Error ? err.message : String(err);
-  const attempts = job.attempts ?? 1;
-  if (attempts < (job.maxAttempts ?? 3)) {
-    const backoffMs = 30_000 * 2 ** (attempts - 1); // 30s, 60s, 120s…
-    await Job.updateOne(
-      { _id: job._id },
-      { $set: { status: 'pending', runAt: new Date(Date.now() + backoffMs), lastError: message, lockedAt: null, lockedBy: null } },
-    );
-  } else {
-    await Job.updateOne({ _id: job._id }, { $set: { status: 'failed', finishedAt: new Date(), lastError: message } });
-  }
-}
-
-/** Crash recovery: jobs "running" with no heartbeat for 10 minutes go back to pending (or fail). */
-export async function unlockStaleJobs(): Promise<number> {
-  const cutoff = new Date(Date.now() - STALE_LOCK_MS);
-  const stale = await Job.find({ status: 'running', lockedAt: { $lt: cutoff } }).lean();
-  for (const job of stale) await failJob(job as JobDoc, new Error('Worker lock expired (crash recovery)'));
-  return stale.length;
-}
-
-/** On start-up: jobs left "running" by an earlier worker process on this same machine can never finish. */
-export async function releaseJobsOfDeadWorkers(hostname: string, currentWorkerId: string): Promise<number> {
-  const running = await Job.find({ status: 'running', lockedBy: { $ne: currentWorkerId } }).lean();
-  const orphans = running.filter((j) => (j.lockedBy ?? '').startsWith(`${hostname}-`));
-  for (const job of orphans) await failJob(job as JobDoc, new Error('Worker restarted while this job was running'));
-  return orphans.length;
-}
-
-/** Keep the collection small: drop finished jobs older than 14 days. */
-export async function pruneOldJobs(): Promise<void> {
-  await Job.deleteMany({ status: { $in: ['done', 'failed'] }, updatedAt: { $lt: new Date(Date.now() - 14 * 864e5) } });
-  // The timers that run every few minutes would otherwise leave thousands of rows a day.
-  await Job.deleteMany({ type: { $in: ['outreach.send', 'inbox.poll', 'autopilot.tick', 'outreach.followups'] }, status: 'done', updatedAt: { $lt: new Date(Date.now() - 864e5) } });
+export async function pruneOldJobs(days = 7): Promise<number> {
+  const { count } = await prisma.job.deleteMany({
+    where: { status: 'done', doneAt: { lt: new Date(Date.now() - days * 86_400_000) } },
+  });
+  return count;
 }

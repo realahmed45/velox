@@ -1,4 +1,0 @@
-tool,category,price_per_seat_usd,flat_monthly_usd,replaceable,replacement,detection_dns_txt,detection_script_hosts,price_checked
-"Sample PM Tool",Project management,12.50,,yes,OpenProject,sample-pm-verification,"cdn.samplepm.example; app.samplepm.example",2026-12-04
-"Sample CRM, Sales edition",CRM,"1,090",,yes,Twenty CRM,sample-crm-developer-verification,js.samplecrm.example,2026-12-04
-Sample Accounting,Accounting,,65,no,,,,2026-12-04

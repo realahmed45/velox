@@ -1,26 +1,10 @@
-import mongoose from 'mongoose';
-import { requireEnv } from './env';
+import { PrismaClient } from '@prisma/client';
 
-// The connection promise is kept on the mongoose instance itself, not in a separate global.
-// Next.js can load more than one copy of mongoose (one for pages, one for API routes); each copy has its own
-// models, so each copy must be connected. A shared global would wrongly report "connected" for the other copy.
-type WithPromise = typeof mongoose & { __veloxConnect?: Promise<typeof mongoose> | null };
-const m = mongoose as WithPromise;
+// One client per process. In Next.js dev the module is reloaded often, so the client is kept on globalThis.
+const globalForPrisma = globalThis as unknown as { veloxPrisma?: PrismaClient };
 
-/** Connects once per mongoose instance (safe across Next.js hot reloads). */
-export async function connectDb(): Promise<typeof mongoose> {
-  if (mongoose.connection.readyState === 1) return mongoose;
-  if (!m.__veloxConnect) {
-    mongoose.set('strictQuery', true);
-    m.__veloxConnect = mongoose.connect(requireEnv('MONGODB_URI'), { serverSelectionTimeoutMS: 10_000, maxPoolSize: 10 }).catch((err) => {
-      m.__veloxConnect = null;
-      throw err;
-    });
-  }
-  return m.__veloxConnect;
-}
+export const prisma: PrismaClient = globalForPrisma.veloxPrisma ?? new PrismaClient();
 
-export async function disconnectDb(): Promise<void> {
-  await mongoose.disconnect();
-  m.__veloxConnect = null;
-}
+if (process.env.NODE_ENV !== 'production') globalForPrisma.veloxPrisma = prisma;
+
+export type { Prisma, User, Search, Job, UsageCounter, WebhookEvent, Business } from '@prisma/client';

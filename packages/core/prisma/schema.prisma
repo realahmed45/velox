@@ -1,0 +1,234 @@
+// VELOX lead finder. Data model from CLAUDE.md section 4.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlanStatus {
+  free
+  active
+  past_due
+  cancelled
+  lifetime
+}
+
+enum Role {
+  owner
+  member
+}
+
+enum SearchStatus {
+  queued
+  running
+  done
+  failed
+}
+
+enum JobStatus {
+  pending
+  running
+  done
+  failed
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  // emailVerified and image are required by the Auth.js adapter.
+  emailVerified DateTime?
+  image         String?
+
+  planId              String     @default("free")
+  planStatus          PlanStatus @default(free)
+  billingInterval     String? // "month" | "year", null on Free and Lifetime
+  creemCustomerId     String?    @unique
+  creemSubscriptionId String?    @unique
+  billingCycleStart   DateTime?
+  planEndsAt          DateTime? // set when a cancellation is scheduled for the end of the period
+
+  workspaceId String?
+  workspace   Workspace? @relation("members", fields: [workspaceId], references: [id])
+  role        Role       @default(owner)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  accounts        Account[]
+  searches        Search[]
+  exports         Export[]
+  usage           UsageCounter?
+  ownedWorkspaces Workspace[]   @relation("owner")
+}
+
+// Auth.js: one row per linked sign-in method (Google).
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+// Auth.js: one row per magic link that has been sent and not used yet.
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  owner     User     @relation("owner", fields: [ownerId], references: [id])
+  seats     Int      @default(1)
+  branding  Json? // { name, logoUrl } for white-label exports
+  parentId  String? // sub-workspaces (Agency plan)
+  createdAt DateTime @default(now())
+
+  members  User[]   @relation("members")
+  searches Search[]
+}
+
+model Search {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String?
+  workspace   Workspace?   @relation(fields: [workspaceId], references: [id])
+  niche       String
+  city        String
+  country     String?
+  cacheKey    String
+  status      SearchStatus @default(queued)
+  resultCount Int          @default(0)
+  error       String?
+  createdAt   DateTime     @default(now())
+
+  results SearchResult[]
+  exports Export[]
+
+  @@index([userId, createdAt])
+  @@index([cacheKey, createdAt])
+}
+
+// Global and shared across users: one row per Google place.
+model Business {
+  id              String    @id @default(cuid())
+  placeId         String    @unique
+  name            String
+  category        String?
+  address         String?
+  city            String?
+  country         String?
+  lat             Float?
+  lng             Float?
+  phone           String?
+  website         String?
+  rating          Float?
+  reviewCount     Int?
+  hours           Json?
+  googleMapsUrl   String?
+  suppressed      Boolean   @default(false) // "Remove my business" requests
+  lastRefreshedAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  enrichment Enrichment?
+  results    SearchResult[]
+}
+
+model Enrichment {
+  businessId        String    @id
+  business          Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  hasWebsite        Boolean?
+  emails            Json? // [{ address, source, confidence }]
+  whatsappNumber    String?
+  hasWhatsappButton Boolean?
+  socialLinks       Json?
+  runsMetaAds       Boolean?
+  adsCheckedAt      DateTime?
+  siteSpeedScore    Int?
+  techStack         Json?
+  siteIssues        Json?
+  enrichedLevel     Int       @default(0) // highest enrichment step done so far
+  enrichedAt        DateTime?
+}
+
+model SearchResult {
+  searchId   String
+  search     Search   @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  rank       Int
+
+  @@id([searchId, businessId])
+}
+
+model Export {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  searchId  String
+  search    Search   @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  format    String
+  rowCount  Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// One row per user. The day and the period roll over inside packages/core/src/usage.ts.
+model UsageCounter {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day            String // "2026-12-09" (UTC) that searchesToday belongs to
+  searchesToday  Int      @default(0)
+  periodStart    DateTime // start of the month that leadsThisMonth belongs to
+  leadsThisMonth Int      @default(0)
+}
+
+model Job {
+  id        String    @id @default(cuid())
+  type      String
+  payload   Json      @default("{}")
+  status    JobStatus @default(pending)
+  runAt     DateTime  @default(now())
+  attempts  Int       @default(0)
+  maxTries  Int       @default(3)
+  lastError String?
+  lockedAt  DateTime?
+  result    Json?
+  createdAt DateTime  @default(now())
+  doneAt    DateTime?
+
+  @@index([status, runAt])
+}
+
+// Every Creem webhook we accepted, stored once by its event id.
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  eventId     String    @unique
+  type        String
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  error       String?
+}

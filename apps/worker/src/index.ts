@@ -2,43 +2,34 @@ import { loadRootEnv } from '@velox/core/loadEnv';
 loadRootEnv();
 
 import http from 'node:http';
-import os from 'node:os';
-import cron from 'node-cron';
-import { connectDb, disconnectDb } from '@velox/core/db';
-import { adminTimezone } from '@velox/core/env';
-import { claimNextJob, completeJob, enqueue, failJob, heartbeat, pruneOldJobs, releaseJobsOfDeadWorkers, unlockStaleJobs, type JobType } from '@velox/core/queue';
-import { closeBrowser } from '@velox/core/research/website';
+import { prisma } from '@velox/core/db';
+import { claimNextJob, completeJob, failJob, pruneOldJobs, unlockStaleJobs } from '@velox/core/queue';
 import { handlers } from './handlers';
 
-const WORKER_ID = `${os.hostname()}-${process.pid}`;
-const POLL_MS = 5_000;
-const MAX_CONCURRENT = 3;
+const POLL_MS = 3_000;
+const MAX_CONCURRENT = 5;
 
 let running = 0;
 let stopping = false;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Claims one job and runs it in the background. Returns false when the queue is empty. */
 async function runOne(): Promise<boolean> {
-  const job = await claimNextJob(WORKER_ID);
+  const job = await claimNextJob();
   if (!job) return false;
   running++;
-  const beat = setInterval(() => heartbeat(job._id).catch(() => {}), 60_000);
   const started = Date.now();
-  (async () => {
+  void (async () => {
     try {
-      const handler = handlers[job.type as JobType];
+      const handler = handlers[job.type];
       if (!handler) throw new Error(`No handler for job type "${job.type}"`);
       const result = await handler(job);
-      await completeJob(job._id, result);
-      {
-        // The every-minute send check is only worth a log line when it did something.
-        const quiet = job.type === 'outreach.send' && !(result as { sent?: number; cancelled?: number })?.sent && !(result as { cancelled?: number })?.cancelled;
-        if (!quiet) console.log(`[job] ${job.type} done in ${Date.now() - started}ms`, result ? JSON.stringify(result).slice(0, 300) : '');
-      }
+      await completeJob(job.id, result);
+      console.log(`[job] ${job.type} done in ${Date.now() - started}ms`);
     } catch (err) {
-      console.error(`[job] ${job.type} failed (attempt ${job.attempts}):`, err instanceof Error ? err.message : err);
+      console.error(`[job] ${job.type} failed (try ${job.attempts} of ${job.maxTries}):`, err instanceof Error ? err.message : err);
       await failJob(job, err).catch(() => {});
     } finally {
-      clearInterval(beat);
       running--;
     }
   })();
@@ -53,36 +44,15 @@ async function loop() {
         if (!(await runOne())) break;
         claimed = true;
       }
-      if (!claimed) await new Promise((r) => setTimeout(r, POLL_MS));
-      else await new Promise((r) => setTimeout(r, 250));
+      await sleep(claimed ? 200 : POLL_MS);
     } catch (err) {
       console.error('[worker] loop error:', err instanceof Error ? err.message : err);
-      await new Promise((r) => setTimeout(r, POLL_MS));
+      await sleep(POLL_MS);
     }
   }
 }
 
-/** Recurring jobs. `unique` means a slow run is never stacked on top of itself. */
-function schedule() {
-  const every = (expr: string, type: JobType, timezone = 'UTC') =>
-    cron.schedule(expr, () => void enqueue(type, {}, { unique: true, maxAttempts: 1 }).catch((e) => console.error(`[cron] ${type}:`, e.message)), { timezone });
-
-  // Autopilot (only acts when switched on): find, research, draft, queue.
-  every('*/10 * * * *', 'autopilot.tick');
-  // These always run. Sending obeys the pause-all switch and every rule in outreach/sender.ts.
-  every('* * * * *', 'outreach.send');
-  every('7 * * * *', 'outreach.followups');
-  every('*/5 * * * *', 'inbox.poll');
-  every('0 19 * * *', 'report.daily', adminTimezone());
-
-  cron.schedule('*/5 * * * *', () => void unlockStaleJobs().then((n) => n && console.log(`[worker] unlocked ${n} stale job(s)`)).catch(() => {}));
-  cron.schedule('30 * * * *', () => void pruneOldJobs().catch(() => {}));
-}
-
-/**
- * When the host gives us a PORT (Render runs this as a web service), answer on it so the host sees the
- * process as alive. It serves nothing else.
- */
+/** When the host gives us a PORT (a worker run as its own web service), answer on it so the host sees us alive. */
 function startHealthServer() {
   const port = Number(process.env.PORT);
   if (!port) return;
@@ -96,12 +66,15 @@ function startHealthServer() {
 
 async function main() {
   startHealthServer();
-  await connectDb();
-  console.log(`[worker] ${WORKER_ID} connected. Polling every ${POLL_MS / 1000}s, up to ${MAX_CONCURRENT} jobs at once.`);
-  await unlockStaleJobs();
-  const released = await releaseJobsOfDeadWorkers(os.hostname(), WORKER_ID);
-  if (released) console.log(`[worker] put ${released} job(s) of an earlier worker process back in the queue`);
-  schedule();
+  await prisma.$connect();
+  console.log(`[worker] connected. Checking for jobs every ${POLL_MS / 1000}s, up to ${MAX_CONCURRENT} at once.`);
+  const tidy = async () => {
+    const unlocked = await unlockStaleJobs();
+    if (unlocked) console.log(`[worker] put ${unlocked} stuck job(s) back in the queue`);
+    await pruneOldJobs();
+  };
+  await tidy();
+  setInterval(() => void tidy().catch(() => {}), 5 * 60_000).unref();
   await loop();
 }
 
@@ -110,9 +83,8 @@ async function shutdown(signal: string) {
   stopping = true;
   console.log(`[worker] ${signal} received, finishing ${running} running job(s)…`);
   const deadline = Date.now() + 25_000;
-  while (running > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500));
-  await closeBrowser().catch(() => {});
-  await disconnectDb().catch(() => {});
+  while (running > 0 && Date.now() < deadline) await sleep(500);
+  await prisma.$disconnect().catch(() => {});
   process.exit(0);
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'));

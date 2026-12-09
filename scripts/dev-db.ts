@@ -1,21 +1,37 @@
-// Local throwaway MongoDB for development (no Atlas needed): npm run dev:db
-// Data lives in ./tmp-smoke/dev-db and survives restarts. Connection: mongodb://127.0.0.1:27027/velox
+// Local Postgres for development, no install needed: npm run dev:db
+// Data lives in ./.devdb and survives restarts.
+// Connection: DATABASE_URL=postgresql://velox:velox@localhost:5433/velox
 import fs from 'node:fs';
 import path from 'node:path';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import EmbeddedPostgres from 'embedded-postgres';
+
+const port = Number(process.env.DEV_DB_PORT ?? 5433);
+const dir = path.resolve(process.env.DEV_DB_DIR ?? '.devdb');
 
 async function main() {
-  const dbPath = path.resolve('tmp-smoke', 'dev-db');
-  fs.mkdirSync(dbPath, { recursive: true });
-  const mongo = await MongoMemoryServer.create({ instance: { port: 27027, dbPath, storageEngine: 'wiredTiger' } });
-  console.log(`Dev MongoDB running. Set MONGODB_URI=${mongo.getUri('velox')}`);
+  const isNew = !fs.existsSync(path.join(dir, 'PG_VERSION'));
+  const pg = new EmbeddedPostgres({
+    databaseDir: dir,
+    user: 'velox',
+    password: 'velox',
+    port,
+    persistent: true,
+    onLog: () => {},
+    onError: (e) => console.error(e),
+  });
+  if (isNew) await pg.initialise();
+  await pg.start();
+  if (isNew) await pg.createDatabase('velox');
+  console.log(`Dev Postgres running. DATABASE_URL=postgresql://velox:velox@localhost:${port}/velox`);
+
   const stop = async () => {
-    await mongo.stop({ doCleanup: false });
+    await pg.stop();
     process.exit(0);
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }
+
 main().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -1,69 +1,52 @@
+// Sign-in with Auth.js: an email magic link (sent through Resend) and, when configured, Google.
 import 'server-only';
-import bcrypt from 'bcryptjs';
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { ApiError } from './api';
-import { ADMIN_COOKIE, ADMIN_TTL_SECONDS, PORTAL_COOKIE, PORTAL_TTL_SECONDS, signSession, verifySession, type Session } from './session';
+import NextAuth from 'next-auth';
+import Google from 'next-auth/providers/google';
+import Resend from 'next-auth/providers/resend';
+import { PrismaAdapter } from '@auth/prisma-adapter';
+import { prisma } from '@velox/core/db';
 
-const cookieOptions = (maxAge: number) => ({
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
-  path: '/',
-  maxAge,
+export const googleEnabled = Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET);
+const FROM = process.env.RESEND_FROM || 'VELOX <login@velox.click>';
+
+async function sendMagicLink({ identifier: email, url }: { identifier: string; url: string }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    // Local development without Resend: the link is printed in the terminal instead of emailed.
+    if (process.env.NODE_ENV === 'production' && process.env.AUTH_DEV_LINKS !== '1') {
+      throw new Error('RESEND_API_KEY is not set, so sign-in emails cannot be sent.');
+    }
+    console.log(`[auth] sign-in link for ${email}: ${url}`);
+    return;
+  }
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: FROM,
+      to: email,
+      subject: 'Your VELOX sign-in link',
+      text: `Open this link to sign in to VELOX:\n\n${url}\n\nIt works once and expires in 24 hours. If you did not ask for it, ignore this email.`,
+      html: `<p>Open this link to sign in to VELOX:</p><p><a href="${url}">Sign in to VELOX</a></p><p>It works once and expires in 24 hours. If you did not ask for it, ignore this email.</p>`,
+    }),
+  });
+  if (!res.ok) throw new Error(`Resend refused the sign-in email (${res.status}).`);
+}
+
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  adapter: PrismaAdapter(prisma),
+  // Signed cookie sessions: no session table, and the plan is always read fresh from the database.
+  session: { strategy: 'jwt' },
+  trustHost: true,
+  pages: { signIn: '/login', verifyRequest: '/login/check-email', error: '/login' },
+  providers: [
+    Resend({ apiKey: process.env.RESEND_API_KEY ?? 'not-set', from: FROM, sendVerificationRequest: sendMagicLink }),
+    ...(googleEnabled ? [Google({ allowDangerousEmailAccountLinking: true })] : []),
+  ],
+  callbacks: {
+    session({ session, token }) {
+      if (token.sub) session.user.id = token.sub;
+      return session;
+    },
+  },
 });
-
-/** ADMIN_PASSWORD_HASH may be the raw bcrypt hash or its base64 form (see `npm run hash-password`). */
-function adminHash(): string {
-  const raw = (process.env.ADMIN_PASSWORD_HASH ?? '').trim();
-  if (!raw) return '';
-  return raw.startsWith('$2') ? raw : Buffer.from(raw, 'base64').toString('utf8');
-}
-
-export async function checkAdminLogin(email: string, password: string): Promise<boolean> {
-  const adminEmail = (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase();
-  const hash = adminHash();
-  if (!adminEmail || !hash) return false;
-  const ok = await bcrypt.compare(password, hash); // always compare, to keep timing even
-  return ok && email.trim().toLowerCase() === adminEmail;
-}
-
-export async function startAdminSession(email: string) {
-  (await cookies()).set(ADMIN_COOKIE, await signSession({ role: 'admin', email }, ADMIN_TTL_SECONDS), cookieOptions(ADMIN_TTL_SECONDS));
-}
-export async function startPortalSession(email: string, clientId: string) {
-  (await cookies()).set(PORTAL_COOKIE, await signSession({ role: 'client', email, clientId }, PORTAL_TTL_SECONDS), cookieOptions(PORTAL_TTL_SECONDS));
-}
-export async function endSession(kind: 'admin' | 'portal') {
-  (await cookies()).delete(kind === 'admin' ? ADMIN_COOKIE : PORTAL_COOKIE);
-}
-
-export async function getAdminSession(): Promise<Session | null> {
-  return verifySession((await cookies()).get(ADMIN_COOKIE)?.value, 'admin');
-}
-export async function getPortalSession(): Promise<Session | null> {
-  return verifySession((await cookies()).get(PORTAL_COOKIE)?.value, 'client');
-}
-
-/** For API routes: throws 401 unless the caller is the admin. */
-export async function requireAdmin(): Promise<Session> {
-  const s = await getAdminSession();
-  if (!s) throw new ApiError(401, 'Not signed in');
-  return s;
-}
-/** For API routes: throws 401 unless the caller is a logged-in client. */
-export async function requireClient(): Promise<Session & { clientId: string }> {
-  const s = await getPortalSession();
-  if (!s?.clientId) throw new ApiError(401, 'Not signed in');
-  return s as Session & { clientId: string };
-}
-
-/** For server components / pages. */
-export async function adminOrRedirect(): Promise<Session> {
-  return (await getAdminSession()) ?? redirect('/admin/login');
-}
-export async function clientOrRedirect(): Promise<Session & { clientId: string }> {
-  const s = await getPortalSession();
-  if (!s?.clientId) redirect('/portal/login');
-  return s as Session & { clientId: string };
-}

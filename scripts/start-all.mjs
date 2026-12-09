@@ -1,4 +1,4 @@
-// npm run start:all — one service that runs everything: the website and dashboard (on PORT) and the worker.
+// npm run start:all — one service that runs everything: the website (on PORT) and the worker.
 // If either part stops, the whole service exits so the host restarts it.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
